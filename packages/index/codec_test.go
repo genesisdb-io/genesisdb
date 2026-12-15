@@ -139,8 +139,8 @@ func TestCodecForFormat(t *testing.T) {
 	if codecForFormat(layout.FormatLegacy).version() != jsonRecordVersion {
 		t.Error("the legacy storage format must keep the 1.1.6 records, 1.x reads them")
 	}
-	if codecForFormat(layout.FormatCurrent).version() != compactRecordVersion {
-		t.Error("the current storage format writes compact records")
+	if codecForFormat(layout.FormatCurrent).version() != taggedRecordVersion {
+		t.Error("the current storage format writes compact records with the tag category")
 	}
 }
 
@@ -175,9 +175,9 @@ func FuzzCompactCodec(f *testing.F) {
 }
 
 // An index written by GenesisDB 2.0.0 (current storage format, records of
-// version 2) is rebuilt with records of version 3 on the next open, and
+// version 2) is rebuilt with the current records on the next open, and
 // every lookup answers as before.
-func TestIndex_Version2RecordsAreRebuiltAsVersion3(t *testing.T) {
+func TestIndex_Version2RecordsAreRebuiltAsCurrentVersion(t *testing.T) {
 	directory := t.TempDir()
 	log := newTestLog(layout.FormatCurrent, 40)
 	old := New(directory, log, Options{Format: layout.FormatCurrent})
@@ -205,8 +205,8 @@ func TestIndex_Version2RecordsAreRebuiltAsVersion3(t *testing.T) {
 		t.Fatal(err)
 	}
 	header, _ = os.ReadFile(filepath.Join(directory, layout.IndexesDirectory, categoryEventTypes, layout.FormatCurrent.ShardFileName(shardNumberForKey("x"))))
-	if !strings.Contains(string(header), `"version":3`) || strings.Contains(string(header), `{"k":`) {
-		t.Fatalf("not rebuilt as version 3: %.200s", header)
+	if !strings.Contains(string(header), `"version":4`) || strings.Contains(string(header), `{"k":`) {
+		t.Fatalf("not rebuilt as version 4: %.200s", header)
 	}
 	assertOnlyActiveLayout(t, upgraded)
 	snapshot, _ := upgraded.AcquireSnapshot()

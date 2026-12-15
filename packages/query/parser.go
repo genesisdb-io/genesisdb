@@ -152,6 +152,9 @@ func Parse(text string) (*Query, error) {
 		if err := validateCondition(q.Filter.Condition); err != nil {
 			return nil, err
 		}
+		if err := validateTagConditions(q.Filter.Condition, q.Alias()); err != nil {
+			return nil, err
+		}
 	}
 	if q.Grouping != nil && q.Grouping.Having != "" {
 		if _, _, _, ok := splitComparison(q.Grouping.Having); !ok {

@@ -23,6 +23,7 @@ MAP { name: expression, ... }
 | `e.time` | Event time |
 | `e.data` | The whole payload |
 | `e.data.a.b` | A nested payload field |
+| `e.tags` | The tags of the event, only with `IN`, see below |
 
 Literals are `'text'`, `"text"`, numbers, `true`, `false` and `null`.
 
@@ -46,7 +47,9 @@ Every word of a query must belong to a clause. A misspelled keyword (`MAPP`, `LI
 
 Queries are never limited by store size. `LIMIT`, projections and aggregates run after event selection/loading, so a query such as `MAP COUNT()` over an unindexable predicate loads every matching event into memory. Shard scans are linear and an unindexable `OR` scans the whole event set. There is no storage-level pagination or streaming aggregate API. Deployments that want a ceiling can configure optional read caps, see the [HTTP API](http-api.md).
 
-Conditions on `e.subject` and `e.type` (`==`, `IN`, `UNDER`, `DESCENDANTS`) use the indexes. GenesisDB picks the most selective one in an `AND` chain, independent of the order. An `OR` with a branch that cannot use an index reads all events.
+`e.tags IN ('course:2', 'course:3')` matches events that carry at least one listed tag. The list needs one or more quoted valid tags. Tags match whole and case-sensitively, `course:2` does not match `course:20`. Untagged events never match. To require two tags on the same event, combine two predicates with `AND`: `e.tags IN ('course:2') AND e.tags IN ('student:17')`. An event matching several tags is returned once.
+
+Conditions on `e.subject` and `e.type` (`==`, `IN`, `UNDER`, `DESCENDANTS`) and on `e.tags` (`IN`) use the indexes. Tag predicates joined with `AND` intersect in the index, and a condition made only of them, also under `COUNT()`, reads no unrelated event. GenesisDB picks the most selective one in an `AND` chain, independent of the order. An `OR` with a branch that cannot use an index reads all events.
 
 ## Projections
 
@@ -73,7 +76,7 @@ A single aggregate returns a value. Several aggregates return one object. `GROUP
 
 ## Preconditions
 
-`isQueryResultTrue` commits only when the query result is true:
+`isQueryResultTrue` commits only when the query result is true. A query that does not parse is a malformed precondition, never a false one:
 
 | Result | True when |
 |---|---|

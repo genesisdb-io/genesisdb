@@ -1,6 +1,6 @@
 # github.com/genesisdb-io/genesisdb/v2/packages/index
 
-Fixed-shard file indexes over any append-only event log that implements `core.EventLogReader`. At most 1282 index files, atomic batch publication through a state journal, crash recovery and migration of older layouts. Depends on `core` only.
+Fixed-shard file indexes over any append-only event log that implements `core.EventLogReader`. At most 1538 index files, atomic batch publication through a state journal, crash recovery and migration of older layouts. Depends on `core` only.
 
 ```sh
 go get github.com/genesisdb-io/genesisdb/v2/packages/index

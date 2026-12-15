@@ -19,6 +19,7 @@ The event logs under `events/` are the authoritative data. Everything under `ind
     event-types/00.gdb ... ff.gdb
     latest-event-of-type/00.gdb ... ff.gdb
     events-by-id/00.gdb ... ff.gdb
+    event-tags/00.gdb ... ff.gdb
   schemas/type-<sha256 of exact event type>.json
   signing-keys.json              public keys of event signatures, only once a key was configured
   wal/pending.wal                batch of the commit in flight
@@ -30,7 +31,7 @@ The event logs under `events/` are the authoritative data. Everything under `ind
 |---|---|---|
 | Extension | `.eventstore` | `.gdb` |
 | First line of every log | `eventstore` | `genesisdb` |
-| Marker file | none | `format.gdb`: `{"format":"genesisdb","version":4}` |
+| Marker file | none | `format.gdb`: `{"format":"genesisdb","version":5}` |
 
 Readers accept records and header lines of both formats. New current-format records add `hashversion: 3`, a migrated directory is not meant to be opened by 1.x again. File names are defined by package `core/layout`.
 
@@ -43,7 +44,7 @@ The format is detected on start:
 
 Logs of both formats without a running conversion stop the start with an error.
 
-A legacy directory is migrated to the current format on start (`GENESISDB_STORAGE_FORMAT=auto`, the default). A pending 1.x write-ahead log is replayed first, so the last 1.x commit is never lost. `GENESISDB_STORAGE_FORMAT=keep` opens a legacy directory in place without renaming anything, for inspection, new events are then written without `hashversion`. Existing current-format markers are upgraded to version 4. Future format versions are refused. See [compatibility](compatibility.md).
+A legacy directory is migrated to the current format on start (`GENESISDB_STORAGE_FORMAT=auto`, the default). A pending 1.x write-ahead log is replayed first, so the last 1.x commit is never lost. `GENESISDB_STORAGE_FORMAT=keep` opens a legacy directory in place without renaming anything, for inspection, new events are then written without `hashversion`. Existing current-format markers are upgraded to version 5, which adds tagged events and the `event-tags` index. Releases that support at most version 4 refuse to open such a directory, so an older writer never commits into a store whose tags it would not index. Future format versions are refused. See [compatibility](compatibility.md).
 
 ## Migration
 
@@ -66,13 +67,15 @@ The data directory must not be in use. A backup is mandatory: copy the complete 
 
 Every log starts with its header line followed by one JSON record per line.
 
-- Event logs: `{"event":{...}}` with the fields `source`, `subject`, `type`, `specversion`, `id`, `time`, `datacontenttype`, `predecessorhash`, `data`, `hash`, `ref` (optional), `options`, `signature` (optional, current format only).
+- Event logs: `{"event":{...}}` with the fields `source`, `subject`, `type`, `specversion`, `id`, `time`, `datacontenttype`, `predecessorhash`, `data`, `hash`, `ref` (optional), `options`, `tags` (optional, current format only), `signature` (optional, current format only). `tags` is a string holding the canonical compact JSON array of the tokens in ASCII order. Untagged records carry no `tags` field and are byte for byte as before.
 - Reference data log: `{"eventHash":"<ref>","refData":{...},"timestamp":"..."}`.
 - System event log: like the event log, with its own hash chain and the source `tag:system.genesisdb.io`.
 
 ## Hash chain
 
-New current-format events use hash version 3. Their SHA-256 digest binds a version tag, `predecessorhash` and the metadata digest. That metadata includes source, subject, type, specversion, ID, UTC timestamp, content type, data and reference key. The first predecessor is 64 zeros. Verification follows physical log order and checks cancellation. Records without `hashversion` are verified with the algorithm of their record and counted as `LegacyEvents`. Once a chain contains a version-3 record, every later record must be version 3 as well, and a version-3 record is verified with version 3 only.
+New current-format events use hash version 3. Their SHA-256 digest binds a version tag, `predecessorhash` and the metadata digest. That metadata includes source, subject, type, specversion, ID, UTC timestamp, content type, data and reference key. The first predecessor is 64 zeros. Verification follows physical log order and checks cancellation. Records without `hashversion` are verified with the algorithm of their record and counted as `LegacyEvents`. Once a chain contains a version-3 record, every later record must be version 3 or 4 as well, and a version-3 record is verified with version 3 only.
+
+Tagged events use hash version 4: the SHA-256 digest of the version tag, `predecessorhash`, the metadata digest of version 3 computed without tags, and the canonical `tags` string. Untagged events keep version 3, so their hashes and signatures are unchanged. Tags on a record of any other version, tags that are not canonical and a version-4 record without tags fail verification. Restore accepts tags only on backup events with a verifying version-4 hash and canonical tags, so tags cannot be injected into or changed on exported events. Tags are immutable and survive erasure. Directories in the legacy format reject tagged events.
 
 An optional `signature` is the Ed25519 signature of the hash text by a recorded key, written at commit, see [signatures](signatures.md). It is not part of the hash. Records without a signing key carry no `signature` field and are byte for byte as before. `signing-keys.json` holds `{"keys":[{"keyId":"...","publicKey":"<base64>"}]}`, written atomically before the first signed write.
 
@@ -97,15 +100,15 @@ Schema files use collision-resistant filenames and contain exact event type iden
 
 ## Indexes
 
-Five categories are sharded by `SHA-256(key)[0]` into 256 files each. Subject and type pairs use a length-prefixed key. Every posting stores the exact key and the byte location of the event, so hash collisions never return unrelated events and payloads are read by offset.
+Six categories are sharded by `SHA-256(key)[0]` into 256 files each. The `event-tags` category holds one posting per tag and event, its key is the tag and its shard selector is `core.TagShardNumber`. Tag lookups compare the full token after shard selection, take the union of the alternatives of one `IN` list and intersect required tags, all on one published snapshot. Subject and type pairs use a length-prefixed key. Every posting stores the exact key and the byte location of the event, so hash collisions never return unrelated events and payloads are read by offset.
 
 Every index file starts with a JSON header that names the record version:
 
 ```json
-{"format":"genesisdb-sharded-index","version":3,"category":"event-types","shard":"0a","shardCount":256}
+{"format":"genesisdb-sharded-index","version":4,"category":"event-types","shard":"0a","shardCount":256}
 ```
 
-Version 3 is written in the current storage format. Each record is one line of eight tab separated fields: key, subject, type, event ID, log file, offset, length and the first 16 hex digits of the event hash. Subject, type and ID are left empty when they equal the key. Tab, newline, carriage return and backslash are escaped with a backslash. A record is about half the size of a version 2 record and decodes without JSON.
+Version 4 is written in the current storage format. Its records equal version 3, it adds the `event-tags` category. An index of version 3 lacks tag postings, so it is rebuilt from the event logs instead of answering tag lookups as empty. Each record of version 3 and 4 is one line of eight tab separated fields: key, subject, type, event ID, log file, offset, length and the first 16 hex digits of the event hash. Subject, type and ID are left empty when they equal the key. Tab, newline, carriage return and backslash are escaped with a backslash. A record is about half the size of a version 2 record and decodes without JSON.
 
 Version 2 is the JSON record of GenesisDB 1.1.6. Directories kept in the legacy storage format (`GENESISDB_STORAGE_FORMAT=keep`) still write it, so 1.x can read them:
 
@@ -117,7 +120,7 @@ Index files of another known record version are derived data. They are rebuilt f
 
 Startup checks index files by size and state journal, which catches torn and missing writes. Bytes changed in place (bit rot, a stray write, a damaged copy) surface while reading. A read that finds an invalid record or a record that does not match its event rebuilds the indexes from the event logs and runs once more, so the request succeeds after the rebuild (about 15 seconds for 500,000 events) and the warning `index corruption detected` is logged. Reads and writes wait during the rebuild. A commit or erase that finds the damage while holding the writer lock fails with `500` without writing and the rebuild follows directly after it. Events are never changed by a rebuild. If the rebuild itself fails, for example because an event log is damaged, the store answers `503` until a restart.
 
-At most 1282 index files exist (5 x 256 shards, the catalog and the state journal), regardless of how many events, subjects or types the store holds. Sharding bounds the number of files, not the work per query: an exact lookup scans its whole shard.
+At most 1538 index files exist (6 x 256 shards, the catalog and the state journal), regardless of how many events, subjects or types the store holds. Sharding bounds the number of files, not the work per query: an exact lookup scans its whole shard.
 
 The recursive category posts every event under each ancestor (`/`, `/org`, `/org/acme`, ...), so fetching a subject with its descendants reads one shard.
 

@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,17 +17,87 @@ const maximumEventSizeBytes = 64 * 1024
 
 // CommitRequest is the body of POST /api/v2/commit and /api/v1/commit.
 type CommitRequest struct {
-	Events []struct {
-		Source  string          `json:"source"`
-		Subject string          `json:"subject"`
-		Type    string          `json:"type"`
-		Data    json.RawMessage `json:"data,omitempty"`
-		// ReferenceData is the payload of an event stored as reference
-		// data. It is the legacy alternative to options.storeDataAsReference.
-		ReferenceData json.RawMessage   `json:"ref,omitempty"`
-		Options       core.EventOptions `json:"options,omitempty"`
-	} `json:"events"`
+	Events        []CommitEvent       `json:"events"`
 	Preconditions []core.Precondition `json:"preconditions"`
+}
+
+// CommitEvent is one event of a commit request.
+type CommitEvent struct {
+	Source  string          `json:"source"`
+	Subject string          `json:"subject"`
+	Type    string          `json:"type"`
+	Data    json.RawMessage `json:"data,omitempty"`
+	// ReferenceData is the payload of an event stored as reference
+	// data. It is the legacy alternative to options.storeDataAsReference.
+	ReferenceData json.RawMessage   `json:"ref,omitempty"`
+	Options       core.EventOptions `json:"options,omitempty"`
+	// Tags is the raw CloudEvents String extension "tags" of /api/v2: a
+	// JSON string that contains a JSON array of tags. /api/v1 ignores it.
+	Tags json.RawMessage `json:"tags,omitempty"`
+	// hasDuplicateTags marks a body with more than one tags property,
+	// which encoding/json would silently resolve to the last one.
+	hasDuplicateTags bool
+}
+
+// UnmarshalJSON decodes the event and records duplicate tags properties.
+func (event *CommitEvent) UnmarshalJSON(data []byte) error {
+	type plain CommitEvent
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*event = CommitEvent(decoded)
+	count, err := countTopLevelProperty(data, "tags")
+	if err != nil {
+		return err
+	}
+	event.hasDuplicateTags = count > 1
+	return nil
+}
+
+// countTopLevelProperty counts the properties of a JSON object whose name
+// is exactly name. Names are compared after unescaping, like encoding/json
+// does, so "t\u0061gs" counts as tags.
+func countTopLevelProperty(data []byte, name string) (int, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if _, err := decoder.Token(); err != nil {
+		return 0, err
+	}
+	count := 0
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return 0, err
+		}
+		if key, isKey := token.(string); isKey && key == name {
+			count++
+		}
+		var skipped json.RawMessage
+		if err := decoder.Decode(&skipped); err != nil {
+			return 0, err
+		}
+	}
+	return count, nil
+}
+
+// decodeCommitTags returns the canonical tags of a v2 commit event, "" for
+// an untagged event, or a client error message.
+func decodeCommitTags(position int, event CommitEvent) (string, string) {
+	if event.hasDuplicateTags {
+		return "", fmt.Sprintf("Event %d: tags must not be given more than once", position)
+	}
+	if len(event.Tags) == 0 {
+		return "", ""
+	}
+	var text string
+	if trimmed := bytes.TrimSpace(event.Tags); len(trimmed) == 0 || trimmed[0] != '"' || json.Unmarshal(trimmed, &text) != nil {
+		return "", fmt.Sprintf("Event %d: tags must be a string containing a JSON array, for example \"[\\\"course:2\\\"]\"", position)
+	}
+	canonical, err := core.NormalizeTags(text)
+	if err != nil {
+		return "", fmt.Sprintf("Event %d: %v", position, err)
+	}
+	return canonical, ""
 }
 
 func (server *Server) handleCommit(writer http.ResponseWriter, request *http.Request) {
@@ -34,11 +105,23 @@ func (server *Server) handleCommit(writer http.ResponseWriter, request *http.Req
 	if !decodeRequestBody(writer, request, &body) {
 		return
 	}
+	isVersion2 := isVersion2Request(request)
+	if !isVersion2 {
+		// The frozen /api/v1 has no tags, a 1.x client never sends them.
+		for position := range body.Events {
+			body.Events[position].Tags = nil
+			body.Events[position].hasDuplicateTags = false
+		}
+	}
 	committed, err := server.commit(request.Context(), &body)
 	if err != nil {
 		var failed *core.PreconditionFailedError
 		if errors.As(err, &failed) {
 			writeJSON(writer, http.StatusPreconditionFailed, failed)
+			return
+		}
+		if isVersion2 && errors.Is(err, core.ErrInvalidPrecondition) {
+			http.Error(writer, fmt.Sprintf("Invalid precondition: %v", err), http.StatusBadRequest)
 			return
 		}
 		var invalid *invalidCommitError
@@ -67,15 +150,28 @@ func (server *Server) commit(ctx context.Context, body *CommitRequest) ([]*core.
 	if len(body.Events) == 0 {
 		return nil, &invalidCommitError{"Commit requires at least one event"}
 	}
+	tags := make([]string, len(body.Events))
 	for position, event := range body.Events {
 		if problem := server.validateCommittedEvent(position, event.Source, event.Subject, event.Type, event.Data, event.ReferenceData); problem != "" {
 			return nil, &invalidCommitError{problem}
+		}
+		canonical, problem := decodeCommitTags(position, event)
+		if problem != "" {
+			return nil, &invalidCommitError{problem}
+		}
+		tags[position] = canonical
+	}
+	for _, precondition := range body.Preconditions {
+		if precondition.Type == core.PreconditionHasTags {
+			if _, err := core.DecodeHasTagsPayload(precondition.Payload); err != nil {
+				return nil, &invalidCommitError{err.Error()}
+			}
 		}
 	}
 
 	// ID, time and hashes are assigned by storage during the commit.
 	committed := make([]*core.Event, 0, len(body.Events))
-	for _, event := range body.Events {
+	for position, event := range body.Events {
 		subject := event.Subject
 		// Subjects with a single segment get a generated ID, for example
 		// "/customer" becomes "/customer/<uuid>".
@@ -88,6 +184,7 @@ func (server *Server) commit(ctx context.Context, body *CommitRequest) ([]*core.
 			Type:    event.Type,
 			Data:    event.Data,
 			Options: event.Options,
+			Tags:    tags[position],
 		}
 		if len(event.ReferenceData) > 0 {
 			newEvent.Data = event.ReferenceData

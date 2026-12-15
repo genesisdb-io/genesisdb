@@ -19,9 +19,14 @@ const (
 	// compactRecordVersion is the record format of the current storage
 	// format: tab separated fields without JSON, see compactCodec.
 	compactRecordVersion = 3
+	// taggedRecordVersion uses the records of compactRecordVersion and adds
+	// the event-tags category. An index of version 3 has no tag postings, so
+	// it is rebuilt rather than read as an index without tagged events, and
+	// releases that do not know tags refuse version 4.
+	taggedRecordVersion = 4
 	// newestRecordVersion is the newest version this binary understands.
 	// A higher version is refused instead of rebuilt.
-	newestRecordVersion = compactRecordVersion
+	newestRecordVersion = taggedRecordVersion
 )
 
 // postingCodec encodes and decodes index records of one record version.
@@ -43,7 +48,7 @@ func codecForFormat(format layout.Format) postingCodec {
 	if format == layout.FormatLegacy {
 		return jsonCodec{}
 	}
-	return compactCodec{}
+	return compactCodec{recordVersion: taggedRecordVersion}
 }
 
 // jsonCodec is the record format of 1.1.6.
@@ -84,7 +89,10 @@ func (jsonCodec) pairFilter(subject, eventType string) LineFilter {
 // length are decimal. Event time and commit group are not stored, reads use
 // neither. A record is about half the size of a JSON record and decodes
 // without reflection.
-type compactCodec struct{}
+type compactCodec struct {
+	// recordVersion is the version named in the shard headers.
+	recordVersion int
+}
 
 const compactFieldCount = 8
 
@@ -92,7 +100,7 @@ const compactFieldCount = 8
 // compact record, 64 bits.
 const hashPrefixLength = 16
 
-func (compactCodec) version() int { return compactRecordVersion }
+func (codec compactCodec) version() int { return codec.recordVersion }
 
 func (compactCodec) encode(posting *Posting) []byte {
 	buffer := make([]byte, 0, 64+len(posting.Key)+len(posting.Subject)+len(posting.EventType)+len(posting.EventID)+len(posting.EventHash))

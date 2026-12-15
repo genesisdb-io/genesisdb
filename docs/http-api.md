@@ -60,6 +60,7 @@ The administrator token passes every route. Administration lives under `/api/v2/
 - Requests that arrive at the same moment are written together and share one device flush. Every request still gets its own events and its own status, and the result equals executing the requests one after another in arrival order.
 - Legacy `ref` and `options.storeDataAsReference` may be combined without storing the payload twice. `data` and `ref` together are rejected.
 - Schema enforcement is repeated under the writer lock, serialized with schema registration.
+- `tags` (`/api/v2` only) is an optional CloudEvents String extension whose value is a JSON array of opaque tokens, for example `"tags": "[\"course:2\",\"student:17\"]"`. Tokens are distinct, nonempty and match `[A-Za-z0-9][A-Za-z0-9._:/-]*`. `null`, a raw JSON array, an empty array, invalid or duplicate tokens and a repeated `tags` property answer `400`. The tokens are stored sorted in ASCII order as compact JSON and returned that way. Tags are immutable, survive erasure and are bound into the event hash. Use opaque IDs, never personal data or secrets. `/api/v1` ignores `tags` on commit and never returns them.
 
 Preconditions are checked atomically with the commit:
 
@@ -68,8 +69,15 @@ Preconditions are checked atomically with the commit:
 | `isSubjectNew` | `{"subject": "/user/456"}` | neither the subject nor a descendant has events |
 | `isSubjectExisting` | `{"subject": "/user/456"}` | the subject or a descendant has events |
 | `isQueryResultTrue` | `{"query": "<GDBQL>"}` | the query result is true, see [gdbql.md](gdbql.md) |
+| `hasTags` | `{"tags": ["course:2", "student:17"]}` | one committed event carries every listed tag |
 
-A failed precondition answers `412` with `{"type": "...", "message": "..."}`.
+A failed precondition answers `412` with `{"type": "...", "message": "..."}`. Preconditions are evaluated under the writer lock against published events, after every earlier accepted commit of the queue, and never see the events of their own request. They test what is true at commit time, not that nothing changed since an earlier read. On `/api/v2` a malformed precondition (invalid payload, a query that does not parse, an unknown type) answers `400`. Cancellation, an exhausted read budget or index damage answer with an error status, never as a passed or failed precondition.
+
+`hasTags` takes a native nonempty array of distinct valid tokens, not the CloudEvents string. Two events that carry one of the tags each do not satisfy it. A guard that admits only the first enrollment of a pair:
+
+```json
+{ "type": "isQueryResultTrue", "payload": { "query": "STREAM e FROM events WHERE e.type == 'enrolled' AND e.tags IN ('course:2') AND e.tags IN ('student:17') MAP COUNT() == 0" } }
+```
 
 If a commit fails after its events reached the event log, the events are durable and become visible after a restart. The store then rejects writes until it is restarted. Do not retry a failed commit blindly, check whether it was applied first. Such a failure reaches every commit that was written together with the failing one: all of them answer with the error, and after the restart all of them are visible or none is.
 
@@ -189,7 +197,7 @@ The names of API v2 do not exist under `/api/v1` and the names of API v1 do not 
 
 | Code | Meaning |
 |---|---|
-| 400 | Invalid request, schema violation or invalid backup |
+| 400 | Invalid request, schema violation, invalid backup, or (on `/api/v2`) a malformed precondition |
 | 401 | Missing or wrong token |
 | 403 | Valid token without permission |
 | 408 | Request cancellation/deadline observed |

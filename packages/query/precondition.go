@@ -17,7 +17,7 @@ import (
 func EvaluatePrecondition(ctx context.Context, source core.EventSource, text string) (bool, error) {
 	q, err := Parse(text)
 	if err != nil {
-		return false, fmt.Errorf("failed to parse query: %w", err)
+		return false, core.NewInvalidPreconditionError("failed to parse query: %v", err)
 	}
 	result, err := Execute(ctx, source, q)
 	if err != nil {

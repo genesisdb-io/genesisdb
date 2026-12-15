@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/genesisdb-io/genesisdb/v2/packages/core"
@@ -58,7 +59,7 @@ func (s *Store) checkPreconditionsWhileLocked(ctx context.Context, group *commit
 				Subject string `json:"subject"`
 			}
 			if err := json.Unmarshal(precondition.Payload, &payload); err != nil {
-				return fmt.Errorf("invalid %s payload: %w", precondition.Type, err)
+				return core.NewInvalidPreconditionError("invalid %s payload: %v", precondition.Type, err)
 			}
 			exists, err := s.subjectExistsWhileLocked(ctx, group, payload.Subject)
 			if err != nil {
@@ -75,7 +76,7 @@ func (s *Store) checkPreconditionsWhileLocked(ctx context.Context, group *commit
 				Query string `json:"query"`
 			}
 			if err := json.Unmarshal(precondition.Payload, &payload); err != nil {
-				return fmt.Errorf("invalid isQueryResultTrue payload: %w", err)
+				return core.NewInvalidPreconditionError("invalid isQueryResultTrue payload: %v", err)
 			}
 			if s.evaluateGDBQLPrecondition == nil {
 				return fmt.Errorf("isQueryResultTrue preconditions are not enabled for this store")
@@ -87,8 +88,20 @@ func (s *Store) checkPreconditionsWhileLocked(ctx context.Context, group *commit
 			if !isTrue {
 				return &core.PreconditionFailedError{Type: precondition.Type, Message: fmt.Sprintf("query precondition failed: %s", payload.Query)}
 			}
+		case core.PreconditionHasTags:
+			tags, err := core.DecodeHasTagsPayload(precondition.Payload)
+			if err != nil {
+				return err
+			}
+			found, err := s.hasEventWithAllTags(ctx, tags)
+			if err != nil {
+				return fmt.Errorf("failed to check tags: %w", err)
+			}
+			if !found {
+				return &core.PreconditionFailedError{Type: precondition.Type, Message: fmt.Sprintf("no event carries all of the tags %s", strings.Join(tags, ", "))}
+			}
 		default:
-			return fmt.Errorf("unknown precondition type: %s", precondition.Type)
+			return core.NewInvalidPreconditionError("unknown precondition type: %s", precondition.Type)
 		}
 	}
 	return nil
@@ -104,6 +117,22 @@ func (s *Store) subjectExistsContext(ctx context.Context, subject string) (bool,
 		return err
 	})
 	return exists, err
+}
+
+// hasEventWithAllTags reports whether one published event carries every
+// tag, from the tag index of one snapshot. Index damage is an error, never
+// an absent event.
+func (s *Store) hasEventWithAllTags(ctx context.Context, tags []string) (bool, error) {
+	var found bool
+	err := s.withIndexSnapshot(ctx, func(snapshot indexSnapshot) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var err error
+		found, err = s.index.HasEventWithAllTags(snapshot.WithContext(ctx), tags)
+		return err
+	})
+	return found, err
 }
 
 // AppendSystemEvent appends an internal system event, for example the audit

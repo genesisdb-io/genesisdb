@@ -19,9 +19,9 @@ const (
 	FormatName = "genesisdb-sharded-index"
 	ShardCount = 256
 
-	// MaxIndexFiles is the maximum number of index files: five sharded
+	// MaxIndexFiles is the maximum number of index files: six sharded
 	// categories, the subject catalog and the state journal.
-	MaxIndexFiles = 5*ShardCount + 2
+	MaxIndexFiles = 6*ShardCount + 2
 
 	// maxRecordLength bounds a record length accepted from index data.
 	maxRecordLength = int64(1) << 31
@@ -35,6 +35,7 @@ const (
 	categoryRetiredLatestEvent           = "latest-event"
 	categoryLatestEventOfSubjectAndType  = "latest-event-of-type"
 	categoryEventsByID                   = "events-by-id"
+	categoryEventTags                    = "event-tags"
 	categorySubjectCatalog               = "subjects"
 	categoryIndexState                   = "index-state"
 )
@@ -46,6 +47,7 @@ var shardedCategories = []string{
 	categoryEventTypes,
 	categoryLatestEventOfSubjectAndType,
 	categoryEventsByID,
+	categoryEventTags,
 }
 
 // categoriesWithDisposableData lists every category directory that can hold
@@ -59,16 +61,40 @@ var categoriesWithDisposableData = []string{
 	categoryRetiredLatestEvent,
 	categoryLatestEventOfSubjectAndType,
 	categoryEventsByID,
+	categoryEventTags,
 }
 
-// categoryDirectories lists every category directory of the current layout.
-var categoryDirectories = []string{
+// legacyCategoryDirectories lists every category directory of the legacy
+// storage format, which is the layout of 1.1.6.
+var legacyCategoryDirectories = []string{
 	categorySubjectCatalog,
 	categoryEventsBySubject,
 	categoryEventsBySubjectWithAncestors,
 	categoryEventTypes,
 	categoryLatestEventOfSubjectAndType,
 	categoryEventsByID,
+}
+
+// currentCategoryDirectories adds the tag category, which only the current
+// storage format has: legacy directories cannot hold tagged events.
+var currentCategoryDirectories = append(append([]string{}, legacyCategoryDirectories...), categoryEventTags)
+
+// categoryDirectories lists every category directory of the format.
+func (p paths) categoryDirectories() []string {
+	if p.format == layout.FormatLegacy {
+		return legacyCategoryDirectories
+	}
+	return currentCategoryDirectories
+}
+
+// hasCategory reports whether category belongs to the layout of the format.
+func (p paths) hasCategory(category string) bool {
+	for _, candidate := range p.categoryDirectories() {
+		if candidate == category {
+			return true
+		}
+	}
+	return false
 }
 
 // shardNumberForKey routes a raw UTF-8 key to a shard: SHA-256(key)[0].
@@ -126,7 +152,7 @@ func (p paths) categoryOf(relativePath string) (string, int, bool) {
 		return "", 0, false
 	}
 	for _, sharded := range shardedCategories {
-		if sharded == category {
+		if sharded == category && p.hasCategory(category) {
 			return category, shard, true
 		}
 	}
@@ -137,6 +163,9 @@ func (p paths) categoryOf(relativePath string) (string, int, bool) {
 func (p paths) all() []string {
 	result := make([]string, 0, MaxIndexFiles-1)
 	for _, category := range shardedCategories {
+		if !p.hasCategory(category) {
+			continue
+		}
 		for shard := 0; shard < ShardCount; shard++ {
 			result = append(result, p.shard(category, shard))
 		}

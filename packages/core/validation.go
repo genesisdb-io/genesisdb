@@ -29,7 +29,12 @@ func ValidateNewEvent(event *Event) error {
 	if !utf8.ValidString(event.Source) || !utf8.ValidString(event.Subject) || !utf8.ValidString(event.Type) || !utf8.Valid(event.Data) {
 		return fmt.Errorf("%w: source, subject, type and data must be valid UTF-8", ErrInvalidEvent)
 	}
-	if len(event.Source)+len(event.Subject)+len(event.Type)+len(event.Data)+500 > 64*1024 || !json.Valid(event.Data) {
+	if event.Tags != "" {
+		if _, err := NormalizeTags(event.Tags); err != nil {
+			return err
+		}
+	}
+	if len(event.Source)+len(event.Subject)+len(event.Type)+len(event.Data)+len(event.Tags)+500 > 64*1024 || !json.Valid(event.Data) {
 		return fmt.Errorf("%w: invalid JSON or event exceeds 64 KiB", ErrInvalidEvent)
 	}
 	if event.ReferenceDataKey != "" && event.ReferenceDataKey != ReferenceDataPending {

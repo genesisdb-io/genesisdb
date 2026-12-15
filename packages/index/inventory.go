@@ -213,7 +213,10 @@ func (index *Index) inspectLayout() (*layoutInventory, error) {
 			inventory.disposableDirectories++
 			return index.inspectRetiredLatestEventDirectory(path, inventory)
 		}
-		if !isCategoryDirectory(name) {
+		if name == categoryEventTags && !index.paths.hasCategory(name) {
+			return index.inspectForeignTagDirectory(path, inventory)
+		}
+		if !index.paths.hasCategory(name) {
 			return unrecognizedEntryError(path, "an unknown directory")
 		}
 		return index.inspectCategoryDirectory(name, inventory)
@@ -224,13 +227,33 @@ func (index *Index) inspectLayout() (*layoutInventory, error) {
 	return inventory, nil
 }
 
-func isCategoryDirectory(name string) bool {
-	for _, category := range categoryDirectories {
-		if category == name {
-			return true
+// inspectForeignTagDirectory accepts the tag category left behind in a
+// directory kept in the legacy storage format, for example by a conversion
+// test: every file must be a shard of the current format. An empty
+// directory is not counted as disposable, it is harmless.
+func (index *Index) inspectForeignTagDirectory(directory string, inventory *layoutInventory) error {
+	return fsutil.VisitDirectory(directory, func(name string, mode os.FileMode) error {
+		path := filepath.Join(directory, name)
+		if mode&os.ModeSymlink != 0 || !mode.IsRegular() {
+			return unrecognizedEntryError(path, "an unknown entry")
 		}
-	}
-	return false
+		if _, isShard := layout.FormatCurrent.ParseShardFileName(name); !isShard {
+			return unrecognizedEntryError(path, "an unknown file")
+		}
+		line, err := fsutil.ReadFirstLine(path)
+		if err != nil {
+			return err
+		}
+		kind, header := classifyShardHeader(line)
+		switch {
+		case kind == shardHeaderFuture:
+			return futureFormatError(path, header)
+		case kind == shardHeaderEmpty, kind == shardHeaderCurrent && header.Category == categoryEventTags:
+			inventory.disposableFiles++
+			return nil
+		}
+		return unrecognizedEntryError(path, "a file with an unrecognized header")
+	})
 }
 
 func (index *Index) inspectRetiredLatestEventDirectory(directory string, inventory *layoutInventory) error {
@@ -339,6 +362,12 @@ func (index *Index) removeDisposableData() error {
 			}
 			continue
 		}
+		if category == categoryEventTags && !index.paths.hasCategory(category) {
+			if err := index.removeForeignTagDirectory(directory); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := index.removeDisposableDataIn(category, directory); err != nil {
 			return err
 		}
@@ -347,6 +376,32 @@ func (index *Index) removeDisposableData() error {
 		return fsutil.SyncDirectory(index.root)
 	}
 	return nil
+}
+
+// removeForeignTagDirectory removes the tag category of the current format
+// from a directory kept in the legacy format, after inspection accepted it.
+func (index *Index) removeForeignTagDirectory(directory string) error {
+	inventory := &layoutInventory{}
+	if err := index.inspectForeignTagDirectory(directory, inventory); err != nil {
+		return err
+	}
+	for {
+		removed := 0
+		err := fsutil.VisitDirectory(directory, func(name string, mode os.FileMode) error {
+			removed++
+			return removeFile(filepath.Join(directory, name))
+		})
+		if err != nil {
+			return err
+		}
+		if removed == 0 {
+			break
+		}
+	}
+	if err := os.Remove(directory); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove index directory %s: %w", directory, err)
+	}
+	return fsutil.SyncDirectory(index.root)
 }
 
 func removeFile(path string) error {
@@ -466,7 +521,7 @@ func (index *Index) ensureCategoryDirectories() error {
 		return fmt.Errorf("create index root: %w", err)
 	}
 	isCreated := false
-	for _, category := range categoryDirectories {
+	for _, category := range index.paths.categoryDirectories() {
 		path := filepath.Join(index.root, category)
 		info, err := os.Lstat(path)
 		if err == nil {

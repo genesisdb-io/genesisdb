@@ -22,6 +22,9 @@ type EventResponse struct {
 	PredecessorHash string          `json:"predecessorhash"`
 	Data            json.RawMessage `json:"data"`
 	Hash            string          `json:"hash"`
+	// Tags is the CloudEvents extension of tagged events, a JSON array in
+	// a string. Untagged events omit it. The frozen /api/v1 never sends it.
+	Tags string `json:"tags,omitempty"`
 	// Signature is present on signed events only, so unsigned events answer
 	// byte for byte as before. The frozen /api/v1 never sends it.
 	Signature string `json:"signature,omitempty"`
@@ -39,6 +42,7 @@ func newEventResponse(event *core.Event) EventResponse {
 		PredecessorHash: event.PredecessorHash,
 		Data:            event.Data,
 		Hash:            event.Hash,
+		Tags:            event.Tags,
 		Signature:       event.Signature,
 	}
 }
@@ -49,6 +53,7 @@ func newEventResponsesFor(request *http.Request, events []*core.Event) []EventRe
 	if !isVersion2Request(request) {
 		for position := range responses {
 			responses[position].Signature = ""
+			responses[position].Tags = ""
 		}
 	}
 	return responses

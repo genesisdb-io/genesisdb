@@ -42,6 +42,9 @@ func ValidateBackup(backup *core.Backup) error {
 		if _, err := EncodeEventLine(event); err != nil {
 			return fmt.Errorf("%w: event %d (%s): %v", core.ErrInvalidBackup, position, event.ID, err)
 		}
+		if err := validateBackupTags(event); err != nil {
+			return fmt.Errorf("%w: event %d (%s): %v", core.ErrInvalidBackup, position, event.ID, err)
+		}
 	}
 	if _, err := core.NewSigningKeySet(backup.SigningKeys); err != nil {
 		return fmt.Errorf("%w: %v", core.ErrInvalidBackup, err)
@@ -61,6 +64,33 @@ func ValidateBackup(backup *core.Backup) error {
 		if _, err := EncodeEventLine(event); err != nil {
 			return fmt.Errorf("%w: system event %d: %v", core.ErrInvalidBackup, position, err)
 		}
+		if event.Tags != "" {
+			return fmt.Errorf("%w: system event %d has tags", core.ErrInvalidBackup, position)
+		}
+	}
+	return nil
+}
+
+// validateBackupTags accepts tags only on an event exported with the tagged
+// hash version, canonical tags and a hash that verifies. Tags were never
+// written with an older hash version, so tags on such an event, or tags that
+// do not match the hash that binds them, were added or changed after export.
+// Restore recomputes every hash, without this check it would launder them.
+func validateBackupTags(event *core.Event) error {
+	if event.Tags == "" {
+		if event.HashVersion == core.TaggedHashVersion {
+			return fmt.Errorf("hash version %d without tags", core.TaggedHashVersion)
+		}
+		return nil
+	}
+	if event.HashVersion != core.TaggedHashVersion {
+		return fmt.Errorf("tags on an event with hash version %d, which does not bind them", event.HashVersion)
+	}
+	if !core.IsCanonicalTags(event.Tags) {
+		return fmt.Errorf("tags are not canonical")
+	}
+	if !core.HasValidHash(event) {
+		return fmt.Errorf("tags or content do not match the event hash")
 	}
 	return nil
 }
@@ -144,7 +174,9 @@ func (engine *Engine) writeBackupWhileValidated(backup *core.Backup, report *Res
 		event.PredecessorHash = predecessorHash
 		event.HashVersion = 0
 		if engine.format == layout.FormatCurrent {
-			event.HashVersion = core.CurrentHashVersion
+			event.HashVersion = core.PredecessorBoundHashVersion(event)
+		} else if event.Tags != "" {
+			return fmt.Errorf("%w: event %d (%s) has tags, which need the current storage format", core.ErrInvalidBackup, position, event.ID)
 		}
 		if rehashForRestore(event, backup.Events[position].Hash) {
 			report.RehashedEvents++

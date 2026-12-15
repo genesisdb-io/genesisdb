@@ -18,6 +18,17 @@ const CurrentHashVersion = 3
 // source, subject, type, specversion, id, time, datacontenttype, data and
 // the reference data key. The predecessor hash is linked separately.
 func HashEvent(event *Event) string {
+	if event.HashVersion == TaggedHashVersion {
+		untagged := *event
+		untagged.HashVersion = 0
+		untagged.Tags = ""
+		return sha256JSON(struct {
+			Version     int    `json:"version"`
+			Predecessor string `json:"predecessor"`
+			EventHash   string `json:"eventHash"`
+			Tags        string `json:"tags"`
+		}{TaggedHashVersion, event.PredecessorHash, HashEvent(&untagged), event.Tags})
+	}
 	if event.HashVersion == CurrentHashVersion {
 		legacy := *event
 		legacy.HashVersion = 0
@@ -85,10 +96,19 @@ func HashData(data json.RawMessage) string {
 	return sha256Hex(normalized)
 }
 
-// HasValidHash reports whether the event hash matches one of the three hash
-// algorithms GenesisDB ever used.
+// HasValidHash reports whether the event hash matches one of the hash
+// algorithms GenesisDB ever used. Tags are only valid with
+// TaggedHashVersion, which binds them, and must be canonical there. Tags on
+// an event of an older hash version are rejected, because that hash would
+// not cover them.
 func HasValidHash(event *Event) bool {
 	if event == nil {
+		return false
+	}
+	if event.HashVersion == TaggedHashVersion {
+		return event.Tags != "" && IsCanonicalTags(event.Tags) && event.Hash == HashEvent(event)
+	}
+	if event.Tags != "" {
 		return false
 	}
 	switch event.HashVersion {

@@ -116,6 +116,10 @@ func exactSelector(q *Query) (core.EventSelector, bool) {
 		return core.EventSelector{All: true}, true
 	}
 	condition := strings.TrimSpace(q.Filter.Condition)
+	alias := q.Alias()
+	if groups, isTagOnly := tagOnlyGroups(condition, alias); isTagOnly {
+		return core.EventSelector{Tags: []core.TagMatch{{Groups: groups}}}, true
+	}
 	if hasTopLevelAnd(condition) || hasTopLevelOr(condition) {
 		return core.EventSelector{}, false
 	}
@@ -123,7 +127,6 @@ func exactSelector(q *Query) (core.EventSelector, bool) {
 	if !ok {
 		return core.EventSelector{}, false
 	}
-	alias := q.Alias()
 	switch {
 	case left == alias+".subject" && operator == "==":
 		return core.EventSelector{ExactSubjects: []string{unquote(right)}}, isQuoted(right)
@@ -206,6 +209,9 @@ func evaluateCondition(event *core.Event, condition, alias string) bool {
 	case "!=":
 		return !valueEquals(leftValue, parseLiteral(right))
 	case " IN ":
+		if left == alias+".tags" {
+			return event.HasAnyTag(splitValueList(right))
+		}
 		for _, candidate := range splitTopLevel(strings.Trim(strings.TrimSpace(right), "()"), ',') {
 			if valueEquals(leftValue, parseLiteral(candidate)) {
 				return true

@@ -58,7 +58,7 @@ Query engine, where 2.0 answers more precisely:
 Erasure and integrity:
 
 - Erasure (`POST /api/v1/erase`, `POST /api/v2/admin/erase`) replaces whole reference payload objects with `{}`, including their keys. 1.x kept the keys and blanked the values. Both record audit system events, 2.0 records a requested and a completed event.
-- New events in a migrated directory carry `hashversion: 3`, which binds the predecessor hash into the event hash. Existing events are unchanged, the audit verifies every event with the algorithm of its record and passes on migrated data.
+- New events in a migrated directory carry `hashversion: 3`, tagged events `hashversion: 4`, which bind the predecessor hash (and the tags) into the event hash. Existing events are unchanged, the audit verifies every event with the algorithm of its record and passes on migrated data.
 
 Removed:
 

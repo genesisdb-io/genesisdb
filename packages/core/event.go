@@ -53,6 +53,12 @@ type Event struct {
 
 	Options EventOptions `json:"options,omitempty"`
 
+	// Tags is the CloudEvents String extension "tags": a compact JSON array
+	// of distinct tokens in ASCII order, see tags.go. Absent on untagged
+	// events, so their records keep their exact historical bytes. Tags are
+	// immutable and bound into the hash of TaggedHashVersion.
+	Tags string `json:"tags,omitempty"`
+
 	// Signature is the Ed25519 signature of Hash, written at commit when a
 	// signing key is configured, see SignaturePrefix. Absent on unsigned
 	// events, so records without it keep their exact historical bytes.

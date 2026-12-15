@@ -28,6 +28,7 @@ func (plan Plan) union(other Plan) Plan {
 			ExactSubjects:           append(append([]string{}, plan.selector.ExactSubjects...), other.selector.ExactSubjects...),
 			SubjectsWithDescendants: append(append([]string{}, plan.selector.SubjectsWithDescendants...), other.selector.SubjectsWithDescendants...),
 			EventTypes:              append(append([]string{}, plan.selector.EventTypes...), other.selector.EventTypes...),
+			Tags:                    append(append([]core.TagMatch{}, plan.selector.Tags...), other.selector.Tags...),
 		},
 		cost: plan.cost + other.cost,
 	}
@@ -55,11 +56,21 @@ func planCondition(condition, alias string) Plan {
 	}
 	if hasTopLevelAnd(condition) && !hasTopLevelOr(condition) {
 		best := planSelectAll
+		var requiredTags [][]string
 		for _, part := range splitConditionTopLevel(condition, " AND ") {
 			candidate := planCondition(part, alias)
+			if groups, isTagOnly := tagGroupsOf(candidate); isTagOnly {
+				requiredTags = append(requiredTags, groups...)
+				continue
+			}
 			if !candidate.selector.All && candidate.cost < best.cost {
 				best = candidate
 			}
+		}
+		// Required tags intersect in the index. The intersection is at
+		// least as selective as its most selective tag.
+		if len(requiredTags) > 0 {
+			return Plan{selector: core.EventSelector{Tags: []core.TagMatch{{Groups: requiredTags}}}, cost: 1}
 		}
 		return best
 	}
@@ -107,6 +118,20 @@ func planCondition(condition, alias string) Plan {
 	case operator == " IN " && left == typeField:
 		values := splitValueList(right)
 		return Plan{selector: core.EventSelector{EventTypes: values}, cost: 3 + len(values)}
+	case operator == " IN " && left == alias+".tags":
+		// Parse guarantees one or more quoted, valid tags.
+		values := splitValueList(right)
+		return Plan{selector: core.EventSelector{Tags: []core.TagMatch{{Groups: [][]string{values}}}}, cost: 1 + len(values)}
 	}
 	return planSelectAll
+}
+
+// tagGroupsOf returns the tag groups of a plan that selects by tags alone,
+// with exactly one match. Such plans of an AND intersect in the index.
+func tagGroupsOf(plan Plan) ([][]string, bool) {
+	selector := plan.selector
+	if selector.All || len(selector.ExactSubjects) > 0 || len(selector.SubjectsWithDescendants) > 0 || len(selector.EventTypes) > 0 || len(selector.Tags) != 1 {
+		return nil, false
+	}
+	return selector.Tags[0].Groups, true
 }

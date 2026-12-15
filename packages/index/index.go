@@ -285,6 +285,10 @@ func (index *Index) writePostingBatch(batch *PostingBatch, boundaries map[string
 			closeAll()
 			return nil, err
 		}
+		if err := index.faults.Check("shard.write:" + category); err != nil {
+			closeAll()
+			return nil, err
+		}
 		if err := index.faults.CheckCreate(path); err != nil {
 			closeAll()
 			return nil, err
