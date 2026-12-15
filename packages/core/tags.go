@@ -61,22 +61,33 @@ func ValidateTagToken(token string) error {
 // canonical encoding: the tokens in ASCII order as compact JSON array.
 // Duplicates are rejected, not merged.
 func CanonicalTags(tokens []string) (string, error) {
+	sorted := append([]string(nil), tokens...)
+	if err := sortAndValidateTags(sorted); err != nil {
+		return "", err
+	}
+	return encodeTags(sorted)
+}
+
+func sortAndValidateTags(tokens []string) error {
 	if len(tokens) == 0 {
-		return "", fmt.Errorf("%w: tags must contain at least one tag", ErrInvalidEvent)
+		return fmt.Errorf("%w: tags must contain at least one tag", ErrInvalidEvent)
 	}
 	if len(tokens) > MaxTagsPerEvent {
-		return "", fmt.Errorf("%w: at most %d tags are allowed", ErrInvalidEvent, MaxTagsPerEvent)
+		return fmt.Errorf("%w: at most %d tags are allowed", ErrInvalidEvent, MaxTagsPerEvent)
 	}
-	sorted := append([]string(nil), tokens...)
-	sort.Strings(sorted)
-	for position, token := range sorted {
+	sort.Strings(tokens)
+	for position, token := range tokens {
 		if err := ValidateTagToken(token); err != nil {
-			return "", err
+			return err
 		}
-		if position > 0 && sorted[position-1] == token {
-			return "", fmt.Errorf("%w: duplicate tag %q", ErrInvalidEvent, token)
+		if position > 0 && tokens[position-1] == token {
+			return fmt.Errorf("%w: duplicate tag %q", ErrInvalidEvent, token)
 		}
 	}
+	return nil
+}
+
+func encodeTags(sorted []string) (string, error) {
 	encoded, err := json.Marshal(sorted)
 	if err != nil {
 		return "", err
@@ -88,22 +99,18 @@ func CanonicalTags(tokens []string) (string, error) {
 // JSON array of tokens. null, an empty array, non-string items, duplicates
 // and invalid tokens are rejected. The tokens are returned in ASCII order.
 func DecodeTags(text string) ([]string, error) {
-	var raw []json.RawMessage
-	if err := json.Unmarshal([]byte(text), &raw); err != nil || raw == nil {
+	return decodeTagArray([]byte(text))
+}
+
+func decodeTagArray(data []byte) ([]string, error) {
+	var tokens []string
+	if err := json.Unmarshal(data, &tokens); err != nil || tokens == nil {
 		return nil, fmt.Errorf("%w: tags must be a string containing a JSON array of tags", ErrInvalidEvent)
 	}
-	tokens := make([]string, 0, len(raw))
-	for _, item := range raw {
-		var token string
-		if len(item) == 0 || item[0] != '"' || json.Unmarshal(item, &token) != nil {
-			return nil, fmt.Errorf("%w: every tag must be a string", ErrInvalidEvent)
-		}
-		tokens = append(tokens, token)
-	}
-	if _, err := CanonicalTags(tokens); err != nil {
+	// JSON null elements decode as empty strings, which are invalid tokens.
+	if err := sortAndValidateTags(tokens); err != nil {
 		return nil, err
 	}
-	sort.Strings(tokens)
 	return tokens, nil
 }
 
@@ -113,7 +120,7 @@ func NormalizeTags(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return CanonicalTags(tokens)
+	return encodeTags(tokens)
 }
 
 // IsCanonicalTags reports whether text is a valid tags value in canonical

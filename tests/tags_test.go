@@ -232,6 +232,9 @@ func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 	}
 	for name, precondition := range map[string]string{
 		"hasTags string":  `{"type":"hasTags","payload":{"tags":"[\"a\"]"}}`,
+		"repeated":        `{"type":"hasTags","payload":{"tags":["missing"],"tags":["course:2"]}}`,
+		"case":            `{"type":"hasTags","payload":{"tags":["missing"],"Tags":["course:2"]}}`,
+		"escaped":         `{"type":"hasTags","payload":{"tags":["missing"],"t\u0061gs":["course:2"]}}`,
 		"hasTags empty":   `{"type":"hasTags","payload":{"tags":[]}}`,
 		"hasTags invalid": `{"type":"hasTags","payload":{"tags":["a b"]}}`,
 		"bad query":       `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.tags IN () MAP COUNT() == 0"}}`,

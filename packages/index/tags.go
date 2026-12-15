@@ -46,11 +46,42 @@ func (index *Index) scanTagGroup(snapshot *Snapshot, tokens []string, visit func
 	return nil
 }
 
+// smallestTagGroup counts postings rather than shard bytes since unrelated
+// tokens may share a shard. Overlapping IN lists can overcount locations,
+// but the smallest posting count still bounds the candidate map.
+func (index *Index) smallestTagGroup(snapshot *Snapshot, groups [][]string) (int, error) {
+	first, minimum := 0, int64(0)
+	for position, group := range groups {
+		var count int64
+		err := index.scanTagGroup(snapshot, group, func(*Posting) error {
+			count++
+			return nil
+		})
+		if err != nil {
+			return 0, err
+		}
+		if position == 0 || count < minimum {
+			first, minimum = position, count
+		}
+	}
+	return first, nil
+}
+
 // intersectTagGroups retains only record locations from the first group.
 // The counter advances at most once per group, even for overlapping IN lists.
 // Stream the last group directly to the result set. A nil set asks only for
 // existence, but still scan through the published boundary to detect damage.
 func (index *Index) intersectTagGroups(snapshot *Snapshot, groups [][]string, set *PostingSet) (bool, error) {
+	if len(groups) > 1 {
+		first, err := index.smallestTagGroup(snapshot, groups)
+		if err != nil {
+			return false, err
+		}
+		if first != 0 {
+			groups = append([][]string(nil), groups...)
+			groups[0], groups[first] = groups[first], groups[0]
+		}
+	}
 	candidates := map[core.RecordLocation]int{}
 	found := false
 	for position, group := range groups {

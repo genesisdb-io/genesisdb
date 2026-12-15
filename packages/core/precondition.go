@@ -24,31 +24,33 @@ const (
 	PreconditionHasTags = "hasTags"
 )
 
+// A second assignment would silently replace the first guard. Let encoding/json
+// handle escaped and case-insensitive property names before checking this.
+type guardTags []string
+
+func (tags *guardTags) UnmarshalJSON(data []byte) error {
+	if *tags != nil {
+		return fmt.Errorf("repeated tags property")
+	}
+	tokens, err := decodeTagArray(data)
+	if err != nil {
+		return err
+	}
+	*tags = tokens
+	return nil
+}
+
 // DecodeHasTagsPayload parses the payload of a hasTags precondition: a
 // native nonempty array of distinct valid tags. It returns the tags in ASCII
 // order or an error wrapping ErrInvalidPrecondition.
 func DecodeHasTagsPayload(payload json.RawMessage) ([]string, error) {
 	var decoded struct {
-		Tags []json.RawMessage `json:"tags"`
+		Tags guardTags `json:"tags"`
 	}
 	if err := json.Unmarshal(payload, &decoded); err != nil || decoded.Tags == nil {
 		return nil, NewInvalidPreconditionError("invalid hasTags payload: expected {\"tags\": [\"...\"]}")
 	}
-	tokens := make([]string, 0, len(decoded.Tags))
-	for _, item := range decoded.Tags {
-		var token string
-		if len(item) == 0 || item[0] != '"' || json.Unmarshal(item, &token) != nil {
-			return nil, NewInvalidPreconditionError("invalid hasTags payload: every tag must be a string")
-		}
-		tokens = append(tokens, token)
-	}
-	canonical, err := CanonicalTags(tokens)
-	if err != nil {
-		return nil, NewInvalidPreconditionError("invalid hasTags payload: %v", err)
-	}
-	var sorted []string
-	_ = json.Unmarshal([]byte(canonical), &sorted)
-	return sorted, nil
+	return decoded.Tags, nil
 }
 
 // Precondition is checked atomically with a commit. If it fails, nothing is
