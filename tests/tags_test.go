@@ -221,6 +221,8 @@ func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 		"duplicate token": `"tags":"[\"a\",\"a\"]"`,
 		"invalid token":   `"tags":"[\"a b\"]"`,
 		"duplicate prop":  `"tags":"[\"a\"]","tags":"[\"b\"]"`,
+		"mixed case":      `"tags":"[\"a\"]","Tags":"[\"b\"]"`,
+		"escaped case":    `"T\u0041GS":"[\"a\"]","tags":"[\"b\"]"`,
 		"escaped prop":    `"tags":"[\"a\"]","t\u0061gs":"[\"b\"]"`,
 	} {
 		status, body = post(t, server, "/api/v2/commit", `{"events":[{"source":"s","subject":"/x/1","type":"t",`+event+`,"data":{}}]}`)

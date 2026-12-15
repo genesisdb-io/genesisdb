@@ -56,7 +56,7 @@ func (event *CommitEvent) UnmarshalJSON(data []byte) error {
 }
 
 // countTopLevelProperty counts the properties of a JSON object whose name
-// is exactly name. Names are compared after unescaping, like encoding/json
+// matches name. Compare case-insensitively after unescaping, like encoding/json
 // does, so "t\u0061gs" counts as tags.
 func countTopLevelProperty(data []byte, name string) (int, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -69,7 +69,7 @@ func countTopLevelProperty(data []byte, name string) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if key, isKey := token.(string); isKey && key == name {
+		if key, isKey := token.(string); isKey && strings.EqualFold(key, name) {
 			count++
 		}
 		var skipped json.RawMessage
