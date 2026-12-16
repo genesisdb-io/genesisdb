@@ -202,6 +202,43 @@ func enroll(t *testing.T, server *httptest.Server, subject string) int {
 	return status
 }
 
+func TestTags_V1BackupRoundTrip(t *testing.T) {
+	s := openTagStore(t, t.TempDir())
+	defer s.Close()
+	server := newTagServer(t, s)
+	status := enroll(t, server, "/enrollments/1")
+	if status != http.StatusOK {
+		t.Fatalf("commit: %d", status)
+	}
+	request, err := http.NewRequest(http.MethodGet, server.URL+"/api/v1/backup/create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer secret")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("backup: %d, %v", response.StatusCode, err)
+	}
+	restored := openTagStore(t, t.TempDir())
+	defer restored.Close()
+	status, result := post(t, newTagServer(t, restored), "/api/v1/backup/restore", string(body))
+	if status != http.StatusOK {
+		t.Fatalf("restore: %d %s", status, result)
+	}
+	backup, err := restored.Backup(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(backup.Events) != 1 || backup.Events[0].Tags != `["course:2","student:17"]` || !core.HasValidHash(backup.Events[0]) {
+		t.Fatal("v1 backup did not preserve tags and a valid hash")
+	}
+}
+
 func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 	s := openTagStore(t, t.TempDir())
 	defer s.Close()

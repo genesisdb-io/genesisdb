@@ -159,6 +159,9 @@ func Parse(text string) (*Query, error) {
 			}
 		}
 	}
+	if q.filtersEvents() && q.referencesTagsOutsideFilter() {
+		return nil, fmt.Errorf("%s.tags is only supported in WHERE with IN", q.Alias())
+	}
 	if q.Grouping != nil && q.Grouping.Having != "" {
 		if _, _, _, ok := splitComparison(q.Grouping.Having); !ok {
 			return nil, fmt.Errorf("invalid HAVING condition")

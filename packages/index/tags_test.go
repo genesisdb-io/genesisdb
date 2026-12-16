@@ -25,13 +25,17 @@ func TestSmallestTagGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := index.smallestTagGroup(snapshot, [][]string{{"a"}, {"z"}})
-	if err != nil || first != 1 {
-		t.Fatalf("first %d, error %v", first, err)
+	first := index.smallestTagGroup(snapshot, [][]string{{"a"}, {"z"}})
+	if first != 1 {
+		t.Fatalf("first %d, want 1", first)
 	}
 	snapshot.files[index.paths.shard(categoryEventTags, core.TagShardNumber("z"))] += 100
 	if _, err := index.HasEventWithAllTags(snapshot, []string{"a", "z"}); !errors.Is(err, core.ErrIndexCorrupt) {
 		t.Fatalf("bad boundary: %v", err)
+	}
+	_, err = index.HasEventWithAllTags(snapshot, []string{"missing", "z"})
+	if !errors.Is(err, core.ErrIndexCorrupt) {
+		t.Fatalf("empty intersection hid corrupt shard: %v", err)
 	}
 }
 

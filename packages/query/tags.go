@@ -23,6 +23,43 @@ func (q *Query) filtersEvents() bool {
 	return true
 }
 
+// referencesTagsOutsideFilter prevents the projected-row fallback in
+// resolveFieldPath from reading payload data for an event metadata field.
+func (q *Query) referencesTagsOutsideFilter() bool {
+	field := q.Alias() + ".tags"
+	usesTags := func(expression string) bool {
+		if !strings.Contains(expression, field) {
+			return false
+		}
+		// Keep aggregate arguments visible while masking string literals.
+		flat := strings.NewReplacer("(", " ", ")", " ").Replace(expression)
+		mask, err := clauseMask(flat)
+		if err != nil {
+			return true
+		}
+		for _, part := range strings.FieldsFunc(mask, func(r rune) bool {
+			return strings.ContainsRune(" \t\r\n,+-*/<>=!", r)
+		}) {
+			if part == field {
+				return true
+			}
+		}
+		return false
+	}
+	if q.Ordering != nil && usesTags(q.Ordering.Field) {
+		return true
+	}
+	if q.Grouping != nil && (usesTags(q.Grouping.Field) || usesTags(q.Grouping.Having)) {
+		return true
+	}
+	for _, projected := range q.Projection.Fields {
+		if usesTags(projected.Expression) {
+			return true
+		}
+	}
+	return false
+}
+
 // validateTagConditions checks every e.tags IN comparison of a condition:
 // one or more quoted literals, each a valid tag.
 func validateTagConditions(condition, alias string) error {

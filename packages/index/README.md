@@ -15,6 +15,6 @@ set := index.NewPostingSet()
 err = idx.Select(snapshot, core.EventSelector{EventTypes: []string{"registered"}}, set)
 ```
 
-Multi-group tag intersections count postings before scanning for matches. This extra pass limits candidate storage to the smallest posting count, not a fixed memory cap.
+Tag intersections scan each shard once per group. They start with the group covering the fewest published shard bytes and retain only its matching locations as candidates. Unrelated tokens sharing a shard can skew this estimate.
 
 Shard scans are linear in shard size. The fixed file count is not a constant-time lookup guarantee. Use `snapshot.WithContext(ctx)` and `NewPostingSetContext(ctx)` for cancellation and selection budgets. See [docs/storage-format.md](../../docs/storage-format.md).

@@ -126,6 +126,28 @@ func TestSubqueryTagFields(t *testing.T) {
 	}
 }
 
+func TestEventTagsRequireFilter(t *testing.T) {
+	for _, clause := range []string{
+		"WHERE e.tags IN ('course:2') MAP { tags: e.tags }",
+		"ORDER BY e.tags ASC", "GROUP BY e.tags", "MAP MAX(e.tags)",
+		"MAP { label: 'course:' + e.tags }",
+	} {
+		_, err := Parse("STREAM e FROM events " + clause)
+		if err == nil {
+			t.Errorf("accepted %s", clause)
+		}
+	}
+	for _, text := range []string{
+		"STREAM e FROM events MAP { tags: e.data.tags, label: 'e.tags' }",
+		"STREAM o FROM (STREAM e FROM events MAP { tags: e.data.tags }) MAP { tags: o.tags }",
+	} {
+		_, err := Parse(text)
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestTagConditionIgnoresPayloadTags(t *testing.T) {
 	event := &core.Event{Tags: `["event"]`, Data: json.RawMessage(`{"tags":"payload"}`)}
 	if evaluateCondition(event, "e.tags IN ('payload')", "e", true) || !evaluateCondition(event, "e.tags IN ('event')", "e", true) {

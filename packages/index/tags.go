@@ -46,25 +46,25 @@ func (index *Index) scanTagGroup(snapshot *Snapshot, tokens []string, visit func
 	return nil
 }
 
-// smallestTagGroup counts postings rather than shard bytes since unrelated
-// tokens may share a shard. Overlapping IN lists can overcount locations,
-// but the smallest posting count still bounds the candidate map.
-func (index *Index) smallestTagGroup(snapshot *Snapshot, groups [][]string) (int, error) {
+// Estimate candidate size from published boundaries without reading postings.
+// Shard collisions affect the estimate only, never the token comparisons.
+func (index *Index) smallestTagGroup(snapshot *Snapshot, groups [][]string) int {
 	first, minimum := 0, int64(0)
 	for position, group := range groups {
-		var count int64
-		err := index.scanTagGroup(snapshot, group, func(*Posting) error {
-			count++
-			return nil
-		})
-		if err != nil {
-			return 0, err
+		var seen [core.TagShardCount]bool
+		var size int64
+		for _, token := range group {
+			shard := core.TagShardNumber(token)
+			if !seen[shard] {
+				seen[shard] = true
+				size += snapshot.files[index.paths.shard(categoryEventTags, shard)]
+			}
 		}
-		if position == 0 || count < minimum {
-			first, minimum = position, count
+		if position == 0 || size < minimum {
+			first, minimum = position, size
 		}
 	}
-	return first, nil
+	return first
 }
 
 // intersectTagGroups retains only record locations from the first group.
@@ -73,10 +73,7 @@ func (index *Index) smallestTagGroup(snapshot *Snapshot, groups [][]string) (int
 // existence, but still scan through the published boundary to detect damage.
 func (index *Index) intersectTagGroups(snapshot *Snapshot, groups [][]string, set *PostingSet) (bool, error) {
 	if len(groups) > 1 {
-		first, err := index.smallestTagGroup(snapshot, groups)
-		if err != nil {
-			return false, err
-		}
+		first := index.smallestTagGroup(snapshot, groups)
 		if first != 0 {
 			groups = append([][]string(nil), groups...)
 			groups[0], groups[first] = groups[first], groups[0]
@@ -89,7 +86,6 @@ func (index *Index) intersectTagGroups(snapshot *Snapshot, groups [][]string, se
 			return false, nil
 		}
 		last := position == len(groups)-1
-		advanced := false
 		err := index.scanTagGroup(snapshot, group, func(posting *Posting) error {
 			if found && set == nil {
 				return nil
@@ -100,7 +96,6 @@ func (index *Index) intersectTagGroups(snapshot *Snapshot, groups [][]string, se
 			}
 			if !last {
 				candidates[location] = position + 1
-				advanced = true
 				return nil
 			}
 			found = true
@@ -112,9 +107,7 @@ func (index *Index) intersectTagGroups(snapshot *Snapshot, groups [][]string, se
 		if err != nil {
 			return false, err
 		}
-		if !advanced {
-			break
-		}
+		// Even an empty intersection must check every remaining shard for damage.
 	}
 	return found, nil
 }
