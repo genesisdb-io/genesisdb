@@ -10,4 +10,6 @@ go get github.com/genesisdb-io/genesisdb/v2/packages/query
 result, err := query.Run(ctx, source, "STREAM e FROM events WHERE e.subject UNDER '/user' MAP { id: e.id }")
 ```
 
+In a subquery, `MAP { * }` preserves event tags. A projected field named `tags` supports ordinary field comparisons in the outer query.
+
 See [docs/gdbql.md](../../docs/gdbql.md).

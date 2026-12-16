@@ -11,6 +11,18 @@ import (
 // matches events that carry at least one listed tag. Untagged events never
 // match. Two such predicates joined with AND require both on the same event.
 
+// filtersEvents follows full projections through nested subqueries. Once a
+// projection produces rows, tags is an ordinary field, not event metadata.
+func (q *Query) filtersEvents() bool {
+	for q.From.Subquery != nil {
+		q = q.From.Subquery
+		if q.Grouping != nil || (!q.Projection.IsFullEvent && len(q.Projection.Fields) != 0) {
+			return false
+		}
+	}
+	return true
+}
+
 // validateTagConditions checks every e.tags IN comparison of a condition:
 // one or more quoted literals, each a valid tag.
 func validateTagConditions(condition, alias string) error {
