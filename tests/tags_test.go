@@ -149,7 +149,19 @@ func TestTags_IndexedQueriesMatchALogScan(t *testing.T) {
 	if result, err := query.Run(context.Background(), counting, "STREAM e FROM events WHERE e.tags IN ('course:2') AND e.tags IN ('student:4') MAP COUNT()"); err != nil || counting.loaded != 0 {
 		t.Fatalf("tag COUNT() loaded %d events: %v %v", counting.loaded, result, err)
 	}
+	for _, condition := range []string{
+		"e.subject == '/enrollments/2' AND e.tags IN ('course:2')",
+		"e.tags IN ('course:2') AND e.subject == '/enrollments/2'",
+	} {
+		counting.loaded = 0
+		ids := queryIDs(t, counting, "STREAM e FROM events WHERE "+condition+" MAP { * }")
+		if len(ids) != 1 || counting.loaded != 1 {
+			t.Errorf("%s returned %d and loaded %d events", condition, len(ids), counting.loaded)
+		}
+	}
 	for _, invalid := range []string{
+		"STREAM x FROM events WHERE x.type == 'enrolled' OR x.tags != 'course:2' MAP { * }",
+		"STREAM e FROM events WHERE e.tags == 'course:2' MAP { * }",
 		"STREAM e FROM events WHERE e.tags IN () MAP { * }",
 		"STREAM e FROM events WHERE e.tags IN (course) MAP { * }",
 		"STREAM e FROM events WHERE e.tags IN ('-x') MAP { * }",
@@ -238,6 +250,7 @@ func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 		"hasTags empty":   `{"type":"hasTags","payload":{"tags":[]}}`,
 		"hasTags invalid": `{"type":"hasTags","payload":{"tags":["a b"]}}`,
 		"bad query":       `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.tags IN () MAP COUNT() == 0"}}`,
+		"tag equality":    `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.tags == 'course:2' MAP COUNT() == 0"}}`,
 		"unknown type":    `{"type":"isTagged","payload":{}}`,
 	} {
 		status, body = post(t, server, "/api/v2/commit", `{"events":[{"source":"s","subject":"/x/1","type":"t","data":{}}],"preconditions":[`+precondition+`]}`)

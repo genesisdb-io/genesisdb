@@ -25,8 +25,11 @@ func validateTagConditions(condition, alias string) error {
 		}
 	}
 	left, operator, right, ok := splitComparison(condition)
-	if !ok || left != alias+".tags" || operator != " IN " {
+	if !ok || left != alias+".tags" {
 		return nil
+	}
+	if operator != " IN " {
+		return fmt.Errorf("invalid WHERE condition %q: %s.tags supports only IN", condition, alias)
 	}
 	list := strings.TrimSpace(right)
 	if !strings.HasPrefix(list, "(") || !strings.HasSuffix(list, ")") || !allQuoted(list) {

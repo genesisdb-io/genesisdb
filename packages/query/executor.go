@@ -202,6 +202,10 @@ func evaluateCondition(event *core.Event, condition, alias string) bool {
 	if !ok {
 		return false
 	}
+	// Event tags never resolve through the payload's projected fields.
+	if left == alias+".tags" {
+		return operator == " IN " && event.HasAnyTag(splitValueList(right))
+	}
 	leftValue := resolveFieldPath(event, left, alias)
 	switch operator {
 	case "==":
@@ -209,9 +213,6 @@ func evaluateCondition(event *core.Event, condition, alias string) bool {
 	case "!=":
 		return !valueEquals(leftValue, parseLiteral(right))
 	case " IN ":
-		if left == alias+".tags" {
-			return event.HasAnyTag(splitValueList(right))
-		}
 		for _, candidate := range splitTopLevel(strings.Trim(strings.TrimSpace(right), "()"), ',') {
 			if valueEquals(leftValue, parseLiteral(candidate)) {
 				return true

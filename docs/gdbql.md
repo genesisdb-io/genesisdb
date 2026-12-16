@@ -49,7 +49,7 @@ Queries are never limited by store size. `LIMIT`, projections and aggregates run
 
 `e.tags IN ('course:2', 'course:3')` matches events that carry at least one listed tag. The list needs one or more quoted valid tags. Tags match whole and case-sensitively, `course:2` does not match `course:20`. Untagged events never match. To require two tags on the same event, combine two predicates with `AND`: `e.tags IN ('course:2') AND e.tags IN ('student:17')`. An event matching several tags is returned once.
 
-Conditions on `e.subject` and `e.type` (`==`, `IN`, `UNDER`, `DESCENDANTS`) and on `e.tags` (`IN`) use the indexes. Tag predicates joined with `AND` intersect in the index, and a condition made only of them, also under `COUNT()`, reads no unrelated event. GenesisDB picks the most selective one in an `AND` chain, independent of the order. An `OR` with a branch that cannot use an index reads all events.
+Conditions on `e.subject` and `e.type` (`==`, `IN`, `UNDER`, `DESCENDANTS`) and on `e.tags` (`IN`) use the indexes. Tag predicates joined with `AND` intersect in the index, and a condition made only of them, also under `COUNT()`, reads no unrelated event. For mixed `AND` conditions, GenesisDB estimates selectivity from the operators and list sizes, not actual event counts. An exact subject comparison takes priority over a tag lookup. The remaining predicates still filter the selected events. An `OR` with a branch that cannot use an index reads all events.
 
 ## Projections
 

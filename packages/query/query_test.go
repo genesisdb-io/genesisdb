@@ -98,6 +98,16 @@ func TestFilters_CountMatchingEvents(t *testing.T) {
 	}
 }
 
+func TestTagConditionIgnoresPayloadTags(t *testing.T) {
+	event := &core.Event{Tags: `["event"]`, Data: json.RawMessage(`{"tags":"payload"}`)}
+	if evaluateCondition(event, "e.tags IN ('payload')", "e") || !evaluateCondition(event, "e.tags IN ('event')", "e") {
+		t.Fatal("tag predicate must use event metadata")
+	}
+	if !evaluateCondition(event, "e.data.tags == 'payload'", "e") {
+		t.Fatal("payload tags must remain queryable through e.data.tags")
+	}
+}
+
 func TestPlanner_SelectsSafeSupersets(t *testing.T) {
 	if plan := planCondition("e.subject == '/a' OR e.data.x == 1", "e"); !plan.selector.All {
 		t.Error("OR with a branch that cannot use an index must select all")

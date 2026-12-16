@@ -56,11 +56,13 @@ func planCondition(condition, alias string) Plan {
 	}
 	if hasTopLevelAnd(condition) && !hasTopLevelOr(condition) {
 		best := planSelectAll
+		tagCost := planSelectAll.cost
 		var requiredTags [][]string
 		for _, part := range splitConditionTopLevel(condition, " AND ") {
 			candidate := planCondition(part, alias)
 			if groups, isTagOnly := tagGroupsOf(candidate); isTagOnly {
 				requiredTags = append(requiredTags, groups...)
+				tagCost = min(tagCost, candidate.cost)
 				continue
 			}
 			if !candidate.selector.All && candidate.cost < best.cost {
@@ -69,8 +71,8 @@ func planCondition(condition, alias string) Plan {
 		}
 		// Required tags intersect in the index. The intersection is at
 		// least as selective as its most selective tag.
-		if len(requiredTags) > 0 {
-			return Plan{selector: core.EventSelector{Tags: []core.TagMatch{{Groups: requiredTags}}}, cost: 1}
+		if tagCost < best.cost {
+			return Plan{selector: core.EventSelector{Tags: []core.TagMatch{{Groups: requiredTags}}}, cost: tagCost}
 		}
 		return best
 	}
