@@ -107,7 +107,13 @@ func (server *Server) handleCommit(writer http.ResponseWriter, request *http.Req
 	}
 	isVersion2 := isVersion2Request(request)
 	if !isVersion2 {
-		// The frozen /api/v1 has no tags, a 1.x client never sends them.
+		// Preserve the v1 unknown-precondition response without evaluating tags.
+		for _, precondition := range body.Preconditions {
+			if precondition.Type == core.PreconditionHasTags {
+				http.Error(writer, "Failed to commit events: unknown precondition type: hasTags", http.StatusInternalServerError)
+				return
+			}
+		}
 		for position := range body.Events {
 			body.Events[position].Tags = nil
 			body.Events[position].hasDuplicateTags = false

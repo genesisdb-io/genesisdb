@@ -278,6 +278,33 @@ func TestTags_TamperingIsRejected(t *testing.T) {
 	}
 }
 
+func TestTags_LegacyCommitIsolation(t *testing.T) {
+	s := openTestStore(t, newTestDirectory(t, layout.FormatLegacy), testStoreOptions{})
+	defer s.Close()
+	valid := &queuedCommit{events: []*core.Event{newTaggedEvent("/a/1", "t", "")}}
+	result := make(chan error, 1)
+	var wait func()
+	func() {
+		s.writeMutex.Lock()
+		defer s.writeMutex.Unlock()
+		wait = queueCommits(t, s, []*queuedCommit{valid})
+		go func() {
+			result <- s.Commit(context.Background(), []*core.Event{newTaggedEvent("/a/2", "t", `["x"]`)})
+		}()
+		waitFor(t, "tag rejection or queue entry", func() bool {
+			return len(result) > 0 || s.queuedCommitCount() == 2
+		})
+	}()
+	wait()
+	if valid.err != nil {
+		t.Errorf("untagged commit failed: %v", valid.err)
+	}
+	err := <-result
+	if !errors.Is(err, core.ErrInvalidEvent) {
+		t.Fatalf("expected invalid event, got %v", err)
+	}
+}
+
 func TestTags_LegacyFormatRejectsTags(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t, newTestDirectory(t, layout.FormatLegacy), testStoreOptions{})

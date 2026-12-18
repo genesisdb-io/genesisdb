@@ -252,6 +252,13 @@ func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, `"tags":"[\"course:2\",\"student:17\"]"`) {
 		t.Fatalf("v2 query %d %s", status, body)
 	}
+	for _, tag := range []string{"course:2", "missing"} {
+		request := fmt.Sprintf(`{"events":[{"source":"s","subject":"/v1/1","type":"t","data":{}}],"preconditions":[{"type":"hasTags","payload":{"tags":[%q]}}]}`, tag)
+		status, body := post(t, server, "/api/v1/commit", request)
+		if status != http.StatusInternalServerError || strings.TrimSpace(body) != "Failed to commit events: unknown precondition type: hasTags" {
+			t.Errorf("v1 hasTags %q: %d %s", tag, status, body)
+		}
+	}
 	for _, path := range []string{"/api/v1/query", "/api/v1/stream"} {
 		request := `{"query":"STREAM e FROM events WHERE e.tags IN ('course:2')"}`
 		if path == "/api/v1/stream" {

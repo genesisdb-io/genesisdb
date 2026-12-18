@@ -69,7 +69,7 @@ Preconditions are checked atomically with the commit:
 | `isSubjectNew` | `{"subject": "/user/456"}` | neither the subject nor a descendant has events |
 | `isSubjectExisting` | `{"subject": "/user/456"}` | the subject or a descendant has events |
 | `isQueryResultTrue` | `{"query": "<GDBQL>"}` | the query result is true, see [gdbql.md](gdbql.md) |
-| `hasTags` | `{"tags": ["course:2", "student:17"]}` | one committed event carries every listed tag |
+| `hasTags` (`/api/v2` only) | `{"tags": ["course:2", "student:17"]}` | one committed event carries every listed tag |
 
 A failed precondition answers `412` with `{"type": "...", "message": "..."}`. Preconditions are evaluated under the writer lock against published events, after every earlier accepted commit of the queue, and never see the events of their own request. They test what is true at commit time, not that nothing changed since an earlier read. On `/api/v2` a malformed precondition (invalid payload, a query that does not parse, an unknown type) answers `400`. Cancellation, an exhausted read budget or index damage answer with an error status, never as a passed or failed precondition.
 

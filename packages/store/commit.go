@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/genesisdb-io/genesisdb/v2/packages/core"
+	"github.com/genesisdb-io/genesisdb/v2/packages/core/layout"
 )
 
 // Commit appends events atomically after checking the preconditions under
@@ -43,6 +44,10 @@ func (s *Store) CommitValidated(ctx context.Context, events []*core.Event, valid
 	for _, event := range events {
 		if err := core.ValidateNewEvent(event); err != nil {
 			return err
+		}
+		// Reject before batching so unrelated commits can still be written.
+		if event.Tags != "" && s.format != layout.FormatCurrent {
+			return fmt.Errorf("%w: tags need the current storage format", core.ErrInvalidEvent)
 		}
 	}
 	return s.awaitCommit(ctx, newPendingCommit(ctx, events, validate, preconditions, started))
