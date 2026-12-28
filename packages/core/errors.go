@@ -6,6 +6,9 @@ import "errors"
 var (
 	// ErrInvalidEvent reports invalid event input before a durable write.
 	ErrInvalidEvent = errors.New("invalid event")
+	// ErrInvalidPrecondition reports a malformed precondition, for example
+	// an invalid payload or a query that does not parse. Nothing is written.
+	ErrInvalidPrecondition = errors.New("invalid precondition")
 	// ErrNotReady reports that the index set is not published, for example
 	// during a rebuild or after a failed commit.
 	ErrNotReady = errors.New("index set not ready")

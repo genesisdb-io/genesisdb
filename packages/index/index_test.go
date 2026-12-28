@@ -147,8 +147,8 @@ func TestEncoding_MatchesVersion116(t *testing.T) {
 	if err := validateShardHeader(header[:len(header)-1], compactRecordVersion, categoryEventTypes, 10); !errors.Is(err, errOtherRecordVersion) {
 		t.Errorf("version 2 records read as version 3: %v", err)
 	}
-	future := []byte(`{"format":"genesisdb-sharded-index","version":4,"category":"event-types","shard":"0a","shardCount":256}`)
-	if err := validateShardHeader(future, compactRecordVersion, categoryEventTypes, 10); !errors.Is(err, core.ErrUnsupportedIndexFormat) {
+	future := []byte(`{"format":"genesisdb-sharded-index","version":5,"category":"event-types","shard":"0a","shardCount":256}`)
+	if err := validateShardHeader(future, taggedRecordVersion, categoryEventTypes, 10); !errors.Is(err, core.ErrUnsupportedIndexFormat) {
 		t.Errorf("future version: %v", err)
 	}
 	parsed := Posting{LogFile: "../x", Length: 1, Timestamp: "2026-01-01T00:00:00Z"}

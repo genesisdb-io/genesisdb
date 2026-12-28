@@ -205,7 +205,7 @@ var mcpTools = []*mcpTool{
 	{
 		Name:  "commit_events",
 		Title: "Commit events",
-		Description: "Commits one or more events atomically, optionally guarded by preconditions (isSubjectNew, isSubjectExisting, isQueryResultTrue). " +
+		Description: "Commits one or more events atomically, optionally guarded by preconditions (isSubjectNew, isSubjectExisting, isQueryResultTrue, hasTags). " +
 			"Events are immutable once committed. Use past tense types like io.example.order-placed, and store personal data with options.storeDataAsReference so it can be erased.",
 		InputSchema: objectSchema(map[string]any{
 			"events": map[string]any{
@@ -216,6 +216,7 @@ var mcpTools = []*mcpTool{
 					"subject": map[string]any{"type": "string", "description": "Subject path starting with /, for example /customer/42"},
 					"type":    map[string]any{"type": "string", "description": "Event type in past tense, for example io.example.shop.customer-registered"},
 					"data":    map[string]any{"type": "object", "description": "Payload, a JSON object"},
+					"tags":    map[string]any{"type": "string", "description": `Optional opaque IDs that index the event, as a string containing a JSON array, for example "[\"course:2\",\"student:17\"]". Never personal data or secrets.`},
 					"options": objectSchema(map[string]any{
 						"storeDataAsReference": map[string]any{"type": "boolean", "description": "Store the payload as erasable reference data"},
 					}),
@@ -224,8 +225,8 @@ var mcpTools = []*mcpTool{
 			"preconditions": map[string]any{
 				"type": "array",
 				"items": objectSchema(map[string]any{
-					"type":    map[string]any{"type": "string", "enum": []string{"isSubjectNew", "isSubjectExisting", "isQueryResultTrue"}},
-					"payload": map[string]any{"type": "object", "description": `{"subject": "/..."} or {"query": "<GDBQL>"}`},
+					"type":    map[string]any{"type": "string", "enum": []string{"isSubjectNew", "isSubjectExisting", "isQueryResultTrue", "hasTags"}},
+					"payload": map[string]any{"type": "object", "description": `{"subject": "/..."}, {"query": "<GDBQL>"} or {"tags": ["..."]}`},
 				}, "type", "payload"),
 			},
 		}, "events"),

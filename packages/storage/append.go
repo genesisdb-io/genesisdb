@@ -58,6 +58,9 @@ func (engine *Engine) Append(ctx context.Context, events []*core.Event) (*Append
 		if err := core.ValidateNewEvent(event); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrNothingWritten, err)
 		}
+		if err := engine.normalizeTags(event); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrNothingWritten, err)
+		}
 	}
 	walEntries := engine.prepareEvents(events)
 
@@ -117,7 +120,7 @@ func (engine *Engine) prepareEvents(events []*core.Event) []WALEntry {
 		}
 		event.PredecessorHash = predecessorHash
 		if engine.format == layout.FormatCurrent {
-			event.HashVersion = core.CurrentHashVersion
+			event.HashVersion = core.PredecessorBoundHashVersion(event)
 		}
 		event.Hash = core.HashEvent(event)
 
@@ -234,4 +237,22 @@ func (engine *Engine) SyncDurable() error {
 	}
 	defer file.Close()
 	return file.Sync()
+}
+
+// normalizeTags replaces the tags of a new event with their canonical
+// encoding. Directories in the legacy storage format cannot hold tags: their
+// hash versions do not bind them and 1.x would drop them.
+func (engine *Engine) normalizeTags(event *core.Event) error {
+	if event.Tags == "" {
+		return nil
+	}
+	if engine.format != layout.FormatCurrent {
+		return fmt.Errorf("%w: tags need the current storage format", core.ErrInvalidEvent)
+	}
+	canonical, err := core.NormalizeTags(event.Tags)
+	if err != nil {
+		return err
+	}
+	event.Tags = canonical
+	return nil
 }

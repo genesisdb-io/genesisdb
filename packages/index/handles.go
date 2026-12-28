@@ -9,7 +9,7 @@ import (
 // maxOpenShardHandles bounds the shard files kept open between commits. A
 // large batch touches about one shard per event and category, so without
 // reuse every commit opens and closes hundreds of files, which costs more
-// than writing them. The limit covers every shard of the five categories
+// than writing them. The limit covers every shard of the six categories
 // and the catalog, so a warm writer never reopens a file. It
 // is lowered to a quarter of the descriptor limit when that is smaller, the
 // Go runtime raises the soft limit to the hard limit on start.

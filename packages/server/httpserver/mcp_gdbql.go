@@ -39,7 +39,9 @@ Comparisons are typed: e.data.n == 1 matches the number 1, not the string "1". U
 - DESCENDANTS '/customer': all subjects below /customer, not /customer itself
 - AND binds stronger than OR. Parentheses do not group conditions.
 
-Conditions on e.subject and e.type (==, IN, UNDER, DESCENDANTS) use indexes and are fast. Everything else reads the selected events, so always narrow by subject or type first.
+e.tags IN ('course:2', 'course:3') matches events that carry at least one listed tag. Join two of them with AND to require both tags on the same event. Untagged events never match.
+
+Conditions on e.subject and e.type (==, IN, UNDER, DESCENDANTS) and on e.tags (IN) use indexes and are fast. Everything else reads the selected events, so always narrow by subject or type first.
 
 ## Projections and aggregates
 
@@ -55,6 +57,8 @@ COUNT() on e.subject and e.type conditions is answered from the index without re
 ## Preconditions
 
 isQueryResultTrue commits only when the result is true: a true boolean, a number other than 0, the text true or 1, or a non-empty list of rows.
+
+hasTags commits only when one committed event carries every listed tag: {"type": "hasTags", "payload": {"tags": ["course:2", "student:17"]}}.
 
 ## Examples
 

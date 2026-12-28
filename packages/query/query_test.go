@@ -98,6 +98,66 @@ func TestFilters_CountMatchingEvents(t *testing.T) {
 	}
 }
 
+func TestSubqueryTagFields(t *testing.T) {
+	source := &sliceSource{events: []*core.Event{{Tags: `["event"]`, Data: json.RawMessage(`{"tags":"premium"}`)}}}
+	const rows = "STREAM e FROM events MAP { tags: e.data.tags }"
+	const events = "STREAM e FROM events MAP { * }"
+	for _, test := range []struct {
+		inner, condition string
+		want             int
+	}{
+		{rows, "o.tags == 'premium'", 1},
+		{rows, "o.tags IN ('premium')", 1},
+		{rows, "o.tags IN ('event')", 0},
+		{rows, "o.tags IN ('premium') AND o.tags != 'event'", 1},
+		{"STREAM x FROM (" + rows + ") MAP { * }", "o.tags IN ('premium')", 1},
+		{events, "o.tags IN ('event')", 1},
+		{events, "o.tags IN ('premium')", 0},
+	} {
+		text := "STREAM o FROM (" + test.inner + ") WHERE " + test.condition + " MAP COUNT()"
+		got, err := Run(context.Background(), source, text)
+		if err != nil || got != test.want {
+			t.Errorf("%s: got %v, %v, want %d", text, got, err, test.want)
+		}
+	}
+	_, err := Parse("STREAM o FROM (" + events + ") WHERE o.tags == 'event' MAP COUNT()")
+	if err == nil {
+		t.Error("accepted tag equality on full events")
+	}
+}
+
+func TestEventTagsRequireFilter(t *testing.T) {
+	for _, clause := range []string{
+		"WHERE e.tags IN ('course:2') MAP { tags: e.tags }",
+		"ORDER BY e.tags ASC", "GROUP BY e.tags", "MAP MAX(e.tags)",
+		"MAP { label: 'course:' + e.tags }",
+	} {
+		_, err := Parse("STREAM e FROM events " + clause)
+		if err == nil {
+			t.Errorf("accepted %s", clause)
+		}
+	}
+	for _, text := range []string{
+		"STREAM e FROM events MAP { tags: e.data.tags, label: 'e.tags' }",
+		"STREAM o FROM (STREAM e FROM events MAP { tags: e.data.tags }) MAP { tags: o.tags }",
+	} {
+		_, err := Parse(text)
+		if err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestTagConditionIgnoresPayloadTags(t *testing.T) {
+	event := &core.Event{Tags: `["event"]`, Data: json.RawMessage(`{"tags":"payload"}`)}
+	if evaluateCondition(event, "e.tags IN ('payload')", "e", true) || !evaluateCondition(event, "e.tags IN ('event')", "e", true) {
+		t.Fatal("tag predicate must use event metadata")
+	}
+	if !evaluateCondition(event, "e.data.tags == 'payload'", "e", true) {
+		t.Fatal("payload tags must remain queryable through e.data.tags")
+	}
+}
+
 func TestPlanner_SelectsSafeSupersets(t *testing.T) {
 	if plan := planCondition("e.subject == '/a' OR e.data.x == 1", "e"); !plan.selector.All {
 		t.Error("OR with a branch that cannot use an index must select all")

@@ -4,6 +4,12 @@ GenesisDB 2 is the open source successor of the 1.x releases and a drop-in repla
 
 **A backup is mandatory.** As with every migration, a backup before upgrading is not a recommendation but a requirement. Stop 1.x and copy the complete data directory before GenesisDB 2 starts on it for the first time. Without that copy there is no way back to 1.x.
 
+## Upgrading from a version 4 directory
+
+The first start upgrades the format marker to version 5 even if you never write tagged events. Before starting the upgrade, stop the server, copy the complete data directory and verify the copy with the previous release. Keep writes paused until you have checked the upgraded store.
+
+To roll back, stop the new server, preserve the upgraded directory separately and start the previous binary on a fresh copy of the verified pre-upgrade directory. Do not edit the marker. The restored copy excludes later writes, including erasures. Reconcile those changes before reopening access.
+
 ## Upgrading a running installation
 
 1. Stop the 1.x process and copy the complete data directory. This backup is mandatory: there is no conversion back to 1.x, and the copy is the only fallback if anything goes wrong.
@@ -58,7 +64,7 @@ Query engine, where 2.0 answers more precisely:
 Erasure and integrity:
 
 - Erasure (`POST /api/v1/erase`, `POST /api/v2/admin/erase`) replaces whole reference payload objects with `{}`, including their keys. 1.x kept the keys and blanked the values. Both record audit system events, 2.0 records a requested and a completed event.
-- New events in a migrated directory carry `hashversion: 3`, which binds the predecessor hash into the event hash. Existing events are unchanged, the audit verifies every event with the algorithm of its record and passes on migrated data.
+- New events in a migrated directory carry `hashversion: 3`, tagged events `hashversion: 4`, which bind the predecessor hash (and the tags) into the event hash. Existing events are unchanged, the audit verifies every event with the algorithm of its record and passes on migrated data.
 
 Removed:
 

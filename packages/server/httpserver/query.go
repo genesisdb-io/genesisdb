@@ -42,7 +42,7 @@ func (server *Server) handleQuery(writer http.ResponseWriter, request *http.Requ
 
 // queryResultItems flattens a query result into NDJSON items. Full events
 // keep their persisted form, which matches every earlier release. Their
-// signature is part of the current API only.
+// signature and tags are part of the current API only.
 func queryResultItems(result any, includeSignatures bool) []any {
 	switch typed := result.(type) {
 	case []query.Row:
@@ -54,9 +54,10 @@ func queryResultItems(result any, includeSignatures bool) []any {
 	case []*core.Event:
 		items := make([]any, len(typed))
 		for position, event := range typed {
-			if event.Signature != "" && !includeSignatures {
+			if (event.Signature != "" || event.Tags != "") && !includeSignatures {
 				event = event.Clone()
 				event.Signature = ""
+				event.Tags = ""
 			}
 			items[position] = event
 		}

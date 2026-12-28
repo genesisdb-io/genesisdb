@@ -38,12 +38,13 @@ func Execute(ctx context.Context, source core.EventSource, q *Query) (any, error
 	}
 	alias := q.Alias()
 	if q.Filter != nil && q.Filter.Condition != "" {
+		filtersEvents := q.filtersEvents()
 		matching := make([]*core.Event, 0, len(events))
 		for _, event := range events {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if evaluateCondition(event, q.Filter.Condition, alias) {
+			if evaluateCondition(event, q.Filter.Condition, alias, filtersEvents) {
 				matching = append(matching, event)
 			}
 		}
@@ -116,6 +117,10 @@ func exactSelector(q *Query) (core.EventSelector, bool) {
 		return core.EventSelector{All: true}, true
 	}
 	condition := strings.TrimSpace(q.Filter.Condition)
+	alias := q.Alias()
+	if groups, isTagOnly := tagOnlyGroups(condition, alias); isTagOnly {
+		return core.EventSelector{Tags: []core.TagMatch{{Groups: groups}}}, true
+	}
 	if hasTopLevelAnd(condition) || hasTopLevelOr(condition) {
 		return core.EventSelector{}, false
 	}
@@ -123,7 +128,6 @@ func exactSelector(q *Query) (core.EventSelector, bool) {
 	if !ok {
 		return core.EventSelector{}, false
 	}
-	alias := q.Alias()
 	switch {
 	case left == alias+".subject" && operator == "==":
 		return core.EventSelector{ExactSubjects: []string{unquote(right)}}, isQuoted(right)
@@ -178,10 +182,10 @@ func loadEvents(ctx context.Context, source core.EventSource, q *Query) ([]*core
 }
 
 // evaluateCondition evaluates a WHERE condition against an event.
-func evaluateCondition(event *core.Event, condition, alias string) bool {
+func evaluateCondition(event *core.Event, condition, alias string, filtersEvents bool) bool {
 	if hasTopLevelOr(condition) {
 		for _, part := range splitConditionTopLevel(condition, " OR ") {
-			if evaluateCondition(event, strings.TrimSpace(part), alias) {
+			if evaluateCondition(event, strings.TrimSpace(part), alias, filtersEvents) {
 				return true
 			}
 		}
@@ -189,7 +193,7 @@ func evaluateCondition(event *core.Event, condition, alias string) bool {
 	}
 	if hasTopLevelAnd(condition) {
 		for _, part := range splitConditionTopLevel(condition, " AND ") {
-			if !evaluateCondition(event, strings.TrimSpace(part), alias) {
+			if !evaluateCondition(event, strings.TrimSpace(part), alias, filtersEvents) {
 				return false
 			}
 		}
@@ -198,6 +202,10 @@ func evaluateCondition(event *core.Event, condition, alias string) bool {
 	left, operator, right, ok := splitComparison(condition)
 	if !ok {
 		return false
+	}
+	// Event tags never resolve through the payload's projected fields.
+	if filtersEvents && left == alias+".tags" {
+		return operator == " IN " && event.HasAnyTag(splitValueList(right))
 	}
 	leftValue := resolveFieldPath(event, left, alias)
 	switch operator {

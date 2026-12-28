@@ -205,7 +205,7 @@ func (index *Index) syncFiles(sizes map[string]int64) error {
 			return fmt.Errorf("sync %s: %w", relativePath, err)
 		}
 	}
-	for _, category := range categoryDirectories {
+	for _, category := range index.paths.categoryDirectories() {
 		if err := fsutil.SyncDirectory(filepath.Join(index.root, category)); err != nil {
 			return err
 		}

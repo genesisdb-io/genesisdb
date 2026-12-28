@@ -124,7 +124,7 @@ func (engine *Engine) VerifyHashChainAndSignatures(ctx context.Context, trust *c
 		subjects[event.Subject] = true
 		if report.Problem == "" {
 			switch {
-			case upgraded && event.HashVersion != core.CurrentHashVersion:
+			case upgraded && !core.IsPredecessorBoundHashVersion(event.HashVersion):
 				report.Problem = fmt.Sprintf("Event %s downgrades the hash algorithm", event.ID)
 			case !core.HasValidHash(event):
 				report.Problem = fmt.Sprintf("Event %s has an invalid version %d hash", event.ID, event.HashVersion)
@@ -132,7 +132,7 @@ func (engine *Engine) VerifyHashChainAndSignatures(ctx context.Context, trust *c
 				report.Problem = fmt.Sprintf("Event %s has an incorrect predecessor hash", event.ID)
 			}
 		}
-		if event.HashVersion == core.CurrentHashVersion {
+		if core.IsPredecessorBoundHashVersion(event.HashVersion) {
 			upgraded = true
 		} else {
 			report.LegacyEvents++

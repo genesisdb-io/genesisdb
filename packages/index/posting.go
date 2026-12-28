@@ -114,6 +114,14 @@ func (p paths) postingsForEvent(stored core.StoredEvent, commitGroup string, add
 	add(p.shard(categoryEventsByID, shardNumberForKey(event.ID)), &byID)
 	catalogEntry := base
 	add(p.catalog(), &catalogEntry)
+	if !p.hasCategory(categoryEventTags) {
+		return
+	}
+	for _, token := range event.TagTokens() {
+		byTag := base
+		byTag.Key = token
+		add(p.shard(categoryEventTags, core.TagShardNumber(token)), &byTag)
+	}
 }
 
 // LineFilter is a cheap byte check on a raw posting line. Rejected lines are

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/genesisdb-io/genesisdb/v2/packages/core/fsutil"
+	"github.com/genesisdb-io/genesisdb/v2/packages/core/layout"
 	"github.com/genesisdb-io/genesisdb/v2/packages/index"
 
 	"github.com/genesisdb-io/genesisdb/v2/packages/core"
@@ -218,6 +219,13 @@ func (s *Store) Restore(ctx context.Context, backup *core.Backup) error {
 	}
 	if err := storage.ValidateBackup(backup); err != nil {
 		return err
+	}
+	if s.format != layout.FormatCurrent {
+		for position, event := range backup.Events {
+			if event.Tags != "" {
+				return fmt.Errorf("%w: event %d (%s) has tags, which need the current storage format", core.ErrInvalidBackup, position, event.ID)
+			}
+		}
 	}
 	signingKeys, err := s.restoreSigningKeys(backup)
 	if err != nil {

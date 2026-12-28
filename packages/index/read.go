@@ -223,7 +223,15 @@ func (index *Index) Select(snapshot *Snapshot, selector core.EventSelector, set 
 	if err := index.collectPostingsForKeys(snapshot, categoryEventsBySubjectWithAncestors, selector.SubjectsWithDescendants, set); err != nil {
 		return err
 	}
-	return index.collectPostingsForKeys(snapshot, categoryEventTypes, selector.EventTypes, set)
+	if err := index.collectPostingsForKeys(snapshot, categoryEventTypes, selector.EventTypes, set); err != nil {
+		return err
+	}
+	for _, match := range selector.Tags {
+		if err := index.selectTagMatch(snapshot, match, set); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SubjectCursor remembers how far a subscription has read the shard of a

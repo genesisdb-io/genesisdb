@@ -111,7 +111,7 @@ func TestFormatMarker_RoundTrip(t *testing.T) {
 	if marker.Format != "genesisdb" || marker.Version != CurrentFormatVersion || marker.IsConverting() {
 		t.Fatalf("new marker %+v", marker)
 	}
-	if string(marker.Encode()) != `{"format":"genesisdb","version":4}`+"\n" {
+	if string(marker.Encode()) != `{"format":"genesisdb","version":5}`+"\n" {
 		t.Fatalf("marker encoding changed: %s", marker.Encode())
 	}
 	path := filepath.Join(directory, FormatMarkerFile)

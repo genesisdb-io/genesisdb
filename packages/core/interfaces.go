@@ -17,6 +17,16 @@ type EventSelector struct {
 	SubjectsWithDescendants []string
 	// EventTypes selects events whose type equals one of the values.
 	EventTypes []string
+	// Tags selects the events of every match, see TagMatch.
+	Tags []TagMatch
+}
+
+// TagMatch selects the events that carry, for every group, at least one tag
+// of that group: a union inside each group and an intersection across the
+// groups. Tags match whole and case-sensitively. Untagged events never
+// match. A match without groups selects nothing.
+type TagMatch struct {
+	Groups [][]string
 }
 
 // EventSource returns events for a selector, deduplicated and ordered by

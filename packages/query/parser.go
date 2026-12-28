@@ -152,6 +152,15 @@ func Parse(text string) (*Query, error) {
 		if err := validateCondition(q.Filter.Condition); err != nil {
 			return nil, err
 		}
+		if q.filtersEvents() {
+			err := validateTagConditions(q.Filter.Condition, q.Alias())
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if q.filtersEvents() && q.referencesTagsOutsideFilter() {
+		return nil, fmt.Errorf("%s.tags is only supported in WHERE with IN", q.Alias())
 	}
 	if q.Grouping != nil && q.Grouping.Having != "" {
 		if _, _, _, ok := splitComparison(q.Grouping.Having); !ok {

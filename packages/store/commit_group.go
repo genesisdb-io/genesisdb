@@ -82,7 +82,9 @@ func newPendingCommit(ctx context.Context, events []*core.Event, validate func(*
 			if json.Unmarshal(precondition.Payload, &payload) == nil {
 				member.observedSubjects = append(member.observedSubjects, payload.Subject)
 			}
-		case core.PreconditionIsQueryResultTrue:
+		case core.PreconditionIsQueryResultTrue, core.PreconditionHasTags:
+			// Both can observe any event, so they are evaluated after every
+			// earlier accepted commit is published, in the next group.
 			member.observesEverything = true
 		}
 	}

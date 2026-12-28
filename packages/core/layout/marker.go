@@ -8,8 +8,11 @@ import (
 	"path/filepath"
 )
 
-// CurrentFormatVersion is the version written to the format marker.
-const CurrentFormatVersion = 4
+// CurrentFormatVersion is the version written to the format marker. Version
+// 5 adds tagged events (hash version 4) and the event-tags index category.
+// Releases that support at most version 4 refuse to open the directory, so
+// they never write into a store whose tags they would not index.
+const CurrentFormatVersion = 5
 
 // FormatMarker is the content of format.gdb.
 type FormatMarker struct {
