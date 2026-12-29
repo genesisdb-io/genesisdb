@@ -2,6 +2,8 @@ module github.com/genesisdb-io/genesisdb/v2
 
 go 1.26.12
 
+toolchain go1.27.5
+
 require (
 	github.com/joho/godotenv v1.5.1
 	github.com/prometheus/client_golang v1.25.0

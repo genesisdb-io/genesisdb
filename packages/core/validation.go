@@ -21,11 +21,9 @@ func ValidateNewEvent(event *Event) error {
 	if !strings.HasPrefix(event.Subject, "/") || strings.TrimSpace(event.Subject) != event.Subject || len(event.Subject) > 4096 || strings.Count(event.Subject, "/") > 64 {
 		return fmt.Errorf("%w: subject must start with /, have no surrounding whitespace, and fit in 4096 bytes and 64 segments", ErrInvalidEvent)
 	}
-	// json.Marshal replaces invalid UTF-8 in strings with U+FFFD. The hash is
-	// computed over the original bytes, so an invalid string would be
-	// persisted with a hash that never verifies and an index key that never
-	// matches. Raw data passes through unchanged, but JSON is UTF-8 by
-	// definition and clients must never receive invalid text.
+	// JSON encoding can replace invalid UTF-8 with U+FFFD. Reject it before
+	// hashing and indexing so persisted strings match the original values.
+	// Raw JSON payloads must also be valid UTF-8.
 	if !utf8.ValidString(event.Source) || !utf8.ValidString(event.Subject) || !utf8.ValidString(event.Type) || !utf8.Valid(event.Data) {
 		return fmt.Errorf("%w: source, subject, type and data must be valid UTF-8", ErrInvalidEvent)
 	}

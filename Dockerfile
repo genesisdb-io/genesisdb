@@ -1,4 +1,4 @@
-ARG GO_IMAGE=golang:1.26.12-alpine3.23
+ARG GO_IMAGE=golang:1.27.5-alpine
 ARG RUNTIME_IMAGE=alpine:3.23
 FROM ${GO_IMAGE} AS builder
 

@@ -6,7 +6,7 @@
 <br>
 <p align="center">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="Go 1.26+" src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white">
+  <img alt="Built with Go 1.27.5" src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white">
   <img alt="CloudEvents native" src="https://img.shields.io/badge/CloudEvents-native-00B7D5">
   <img alt="GDPR ready" src="https://img.shields.io/badge/GDPR-ready-00B7D5">
 </p>
@@ -93,7 +93,7 @@ cd genesisdb
 make build        # produces ./bin/genesisdb
 ```
 
-Needs Go 1.26.12 or a newer patched release.
+Release builds use Go 1.27.5. The module requires Go 1.26.12 or newer when embedded in another Go application.
 
 ### Prebuilt binaries
 

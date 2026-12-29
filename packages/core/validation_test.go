@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
-	"time"
 )
 
 func validNewEvent() *Event {
@@ -52,12 +51,15 @@ func TestValidateNewEvent(t *testing.T) {
 	}
 }
 
-// TestHashEvent_InvalidUTF8DoesNotSurviveEncoding documents why
-// ValidateNewEvent rejects invalid UTF-8: encoding replaces it, so the
-// persisted record would carry a hash that never verifies.
-func TestHashEvent_InvalidUTF8DoesNotSurviveEncoding(t *testing.T) {
-	event := &Event{Source: "s", Subject: "/u/\xff", Type: "t", SpecVersion: EventSpecVersion, ID: "x", Time: time.Now(), DataContentType: EventDataContentType, Data: json.RawMessage(`{}`), PredecessorHash: ZeroHash, HashVersion: CurrentHashVersion}
-	event.Hash = HashEvent(event)
+// JSON can normalize invalid bytes before hashing. Reject the original
+// subject even when the normalized record would pass a hash audit.
+func TestInvalidUTF8SubjectRejectedBeforeEncoding(t *testing.T) {
+	event := validNewEvent()
+	event.Subject = "/u/\xff"
+	err := ValidateNewEvent(event)
+	if !errors.Is(err, ErrInvalidEvent) {
+		t.Fatalf("expected invalid subject, got %v", err)
+	}
 	encoded, err := json.Marshal(event)
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +68,7 @@ func TestHashEvent_InvalidUTF8DoesNotSurviveEncoding(t *testing.T) {
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if HasValidHash(&decoded) {
-		t.Fatal("expected the round trip to break the hash, the validation guard would be unnecessary")
+	if decoded.Subject != "/u/\uFFFD" {
+		t.Fatalf("unexpected normalized subject %q", decoded.Subject)
 	}
 }
