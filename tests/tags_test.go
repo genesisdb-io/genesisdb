@@ -101,29 +101,29 @@ func TestTags_IndexedQueriesMatchALogScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]func(tags map[string]bool, event *core.Event) bool{
-		"e.tags IN ('course:2', 'course:3')": func(tags map[string]bool, _ *core.Event) bool { return tags["course:2"] || tags["course:3"] },
-		"e.tags IN ('course:2') AND e.tags IN ('student:4')": func(tags map[string]bool, _ *core.Event) bool {
+		"(e.tags CONTAINS 'course:2' OR e.tags CONTAINS 'course:3')": func(tags map[string]bool, _ *core.Event) bool { return tags["course:2"] || tags["course:3"] },
+		"(e.tags CONTAINS 'course:2') AND (e.tags CONTAINS 'student:4')": func(tags map[string]bool, _ *core.Event) bool {
 			return tags["course:2"] && tags["student:4"]
 		},
-		"e.tags IN ('course:1') AND e.type == 'dropped'": func(tags map[string]bool, event *core.Event) bool {
+		"e.tags CONTAINS 'course:1' AND e.type IN ('dropped')": func(tags map[string]bool, event *core.Event) bool {
 			return tags["course:1"] && event.Type == "dropped"
 		},
-		"e.tags IN ('course:1') OR e.type == 'dropped'": func(tags map[string]bool, event *core.Event) bool {
+		"e.tags contains 'course:1' OR e.type == 'dropped'": func(tags map[string]bool, event *core.Event) bool {
 			return tags["course:1"] || event.Type == "dropped"
 		},
-		"e.tags IN ('rare:1') OR e.data.n == 10": func(tags map[string]bool, event *core.Event) bool {
+		"e.tags CONTAINS 'rare:1' OR e.data.n == 10": func(tags map[string]bool, event *core.Event) bool {
 			return tags["rare:1"] || strings.Contains(string(event.Data), `"n":10}`)
 		},
-		"e.tags IN ('course:2') AND e.tags IN ('student:4') OR e.tags IN ('rare:1')": func(tags map[string]bool, _ *core.Event) bool {
+		"e.tags CONTAINS 'course:2' AND e.tags CONTAINS 'student:4' OR e.tags CONTAINS 'rare:1'": func(tags map[string]bool, _ *core.Event) bool {
 			return tags["course:2"] && tags["student:4"] || tags["rare:1"]
 		},
-		"e.tags IN ('course:2', 'student:3') AND e.data.n > 200": func(tags map[string]bool, event *core.Event) bool {
+		"((e.tags CONTAINS 'course:2' OR e.tags CONTAINS 'student:3') AND e.data.n > 200)": func(tags map[string]bool, event *core.Event) bool {
 			var n int
 			fmt.Sscanf(strings.TrimPrefix(string(event.Data), `{"n":`), "%d", &n)
 			return (tags["course:2"] || tags["student:3"]) && n > 200
 		},
-		"e.tags IN ('course:20')": func(tags map[string]bool, _ *core.Event) bool { return tags["course:20"] },
-		"e.tags IN ('Course:2')":  func(tags map[string]bool, _ *core.Event) bool { return tags["Course:2"] },
+		"e.tags CONTAINS 'course:20'": func(tags map[string]bool, _ *core.Event) bool { return tags["course:20"] },
+		"e.tags CONTAINS 'Course:2'":  func(tags map[string]bool, _ *core.Event) bool { return tags["Course:2"] },
 	}
 	for condition, matches := range cases {
 		want := scanMatches(all, matches)
@@ -142,16 +142,16 @@ func TestTags_IndexedQueriesMatchALogScan(t *testing.T) {
 	}
 
 	counting := &countingSource{Store: s}
-	if ids := queryIDs(t, counting, "STREAM e FROM events WHERE e.tags IN ('rare:1') MAP { * }"); len(ids) != 1 || counting.loaded != 1 {
+	if ids := queryIDs(t, counting, "STREAM e FROM events WHERE e.tags CONTAINS 'rare:1' MAP { * }"); len(ids) != 1 || counting.loaded != 1 {
 		t.Fatalf("rare tag query returned %d and loaded %d events", len(ids), counting.loaded)
 	}
 	counting.loaded = 0
-	if result, err := query.Run(context.Background(), counting, "STREAM e FROM events WHERE e.tags IN ('course:2') AND e.tags IN ('student:4') MAP COUNT()"); err != nil || counting.loaded != 0 {
+	if result, err := query.Run(context.Background(), counting, "STREAM e FROM events WHERE (e.tags CONTAINS 'course:2' OR e.tags CONTAINS 'course:3') AND e.tags CONTAINS 'student:4' MAP COUNT()"); err != nil || counting.loaded != 0 {
 		t.Fatalf("tag COUNT() loaded %d events: %v %v", counting.loaded, result, err)
 	}
 	for _, condition := range []string{
-		"e.subject == '/enrollments/2' AND e.tags IN ('course:2')",
-		"e.tags IN ('course:2') AND e.subject == '/enrollments/2'",
+		"e.subject == '/enrollments/2' AND e.tags CONTAINS 'course:2'",
+		"e.tags CONTAINS 'course:2' AND e.subject == '/enrollments/2'",
 	} {
 		counting.loaded = 0
 		ids := queryIDs(t, counting, "STREAM e FROM events WHERE "+condition+" MAP { * }")
@@ -162,11 +162,15 @@ func TestTags_IndexedQueriesMatchALogScan(t *testing.T) {
 	for _, invalid := range []string{
 		"STREAM x FROM events WHERE x.type == 'enrolled' OR x.tags != 'course:2' MAP { * }",
 		"STREAM e FROM events WHERE e.tags == 'course:2' MAP { * }",
-		"STREAM e FROM events WHERE e.tags IN () MAP { * }",
-		"STREAM e FROM events WHERE e.tags IN (course) MAP { * }",
-		"STREAM e FROM events WHERE e.tags IN ('-x') MAP { * }",
-		"STREAM e FROM events WHERE e.tags IN ('a b') MAP { * }",
-		"STREAM e FROM events WHERE e.tags IN (1) MAP { * }",
+		"STREAM e FROM events WHERE e.tags IN ('course:2') MAP { * }",
+		"STREAM e FROM events WHERE e.tags CONTAINS ('course:2') MAP { * }",
+		"STREAM e FROM events WHERE e.data.tags CONTAINS 'a' MAP { * }",
+		"STREAM e FROM events WHERE e.tags CONTAINS ALL ('a', 'b') MAP { * }",
+		"STREAM e FROM events WHERE e.tags CONTAINS ANY ('a', 'b') MAP { * }",
+		"STREAM e FROM events WHERE (e.tags CONTAINS 'a' OR ()) MAP { * }",
+		"STREAM e FROM events WHERE e.tags CONTAINS '-x' MAP { * }",
+		"STREAM e FROM events WHERE (e.tags CONTAINS 'a b') MAP { * }",
+		"STREAM e FROM events WHERE (e.tags CONTAINS 1) MAP { * }",
 	} {
 		if _, err := query.Parse(invalid); err == nil {
 			t.Errorf("accepted %s", invalid)
@@ -195,7 +199,7 @@ func post(t *testing.T, server *httptest.Server, path, body string) (int, string
 	return response.StatusCode, string(content)
 }
 
-const enrollmentGuard = `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.type == 'enrolled' AND e.tags IN ('course:2') AND e.tags IN ('student:17') MAP COUNT() == 0"}}`
+const enrollmentGuard = `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.type == 'enrolled' AND (e.tags CONTAINS 'course:2' AND e.tags CONTAINS 'student:17') MAP COUNT() == 0"}}`
 
 func enroll(t *testing.T, server *httptest.Server, subject string) int {
 	status, _ := post(t, server, "/api/v2/commit", `{"events":[{"source":"registrar","subject":"`+subject+`","type":"enrolled","tags":"[\"student:17\",\"course:2\"]","data":{}}],"preconditions":[`+enrollmentGuard+`]}`)
@@ -248,7 +252,7 @@ func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, `"tags":"[\"course:2\",\"student:17\"]"`) {
 		t.Fatalf("commit %d %s", status, body)
 	}
-	status, body = post(t, server, "/api/v2/query", `{"query":"STREAM e FROM events WHERE e.tags IN ('course:2', 'course:3')"}`)
+	status, body = post(t, server, "/api/v2/query", `{"query":"STREAM e FROM events WHERE (e.tags CONTAINS 'course:2' OR e.tags CONTAINS 'course:3')"}`)
 	if status != http.StatusOK || !strings.Contains(body, `"tags":"[\"course:2\",\"student:17\"]"`) {
 		t.Fatalf("v2 query %d %s", status, body)
 	}
@@ -260,7 +264,7 @@ func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 		}
 	}
 	for _, path := range []string{"/api/v1/query", "/api/v1/stream"} {
-		request := `{"query":"STREAM e FROM events WHERE e.tags IN ('course:2')"}`
+		request := `{"query":"STREAM e FROM events WHERE e.tags CONTAINS 'course:2'"}`
 		if path == "/api/v1/stream" {
 			request = `{"subject":"/"}`
 		}
@@ -293,7 +297,7 @@ func TestTags_HTTPCommitQueryAndGuards(t *testing.T) {
 		"escaped":         `{"type":"hasTags","payload":{"tags":["missing"],"t\u0061gs":["course:2"]}}`,
 		"hasTags empty":   `{"type":"hasTags","payload":{"tags":[]}}`,
 		"hasTags invalid": `{"type":"hasTags","payload":{"tags":["a b"]}}`,
-		"bad query":       `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.tags IN () MAP COUNT() == 0"}}`,
+		"bad query":       `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE (e.tags CONTAINS 'a' OR ()) MAP COUNT() == 0"}}`,
 		"tag equality":    `{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.tags == 'course:2' MAP COUNT() == 0"}}`,
 		"unknown type":    `{"type":"isTagged","payload":{}}`,
 	} {
@@ -324,7 +328,7 @@ func TestTags_ConcurrentGuardedEnrollmentsCommitOnce(t *testing.T) {
 	server := newTagServer(t, s)
 	for round := 0; round < 5; round++ {
 		pair := fmt.Sprintf(`"[\"student:%d\",\"course:2\"]"`, 100+round)
-		guard := fmt.Sprintf(`{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.type == 'enrolled' AND e.tags IN ('course:2') AND e.tags IN ('student:%d') MAP COUNT() == 0"}}`, 100+round)
+		guard := fmt.Sprintf(`{"type":"isQueryResultTrue","payload":{"query":"STREAM e FROM events WHERE e.type == 'enrolled' AND (e.tags CONTAINS 'course:2' AND e.tags CONTAINS 'student:%d') MAP COUNT() == 0"}}`, 100+round)
 		statuses := make([]int, 8)
 		var group sync.WaitGroup
 		for worker := range statuses {

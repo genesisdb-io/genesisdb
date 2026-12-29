@@ -1,10 +1,6 @@
 package query
 
-import (
-	"strings"
-
-	"github.com/genesisdb-io/genesisdb/v2/packages/core"
-)
+import "github.com/genesisdb-io/genesisdb/v2/packages/core"
 
 // Plan is a safe superset of the events that can satisfy a filter. Execution
 // always applies the full filter afterwards.
@@ -50,7 +46,7 @@ func PlanQuery(q *Query) Plan {
 //     narrowed
 //   - anything else (data predicates, NOT, unknown syntax) selects all.
 func planCondition(condition, alias string) Plan {
-	condition = strings.TrimSpace(condition)
+	condition = unwrapCondition(condition)
 	if condition == "" {
 		return planSelectAll
 	}
@@ -77,6 +73,9 @@ func planCondition(condition, alias string) Plan {
 		return best
 	}
 	if hasTopLevelOr(condition) {
+		if groups, ok := tagOnlyGroups(condition, alias); ok {
+			return Plan{selector: core.EventSelector{Tags: []core.TagMatch{{Groups: groups}}}, cost: 1 + len(groups[0])}
+		}
 		var combined Plan
 		for position, part := range splitConditionTopLevel(condition, " OR ") {
 			candidate := planCondition(part, alias)
@@ -120,10 +119,9 @@ func planCondition(condition, alias string) Plan {
 	case operator == " IN " && left == typeField:
 		values := splitValueList(right)
 		return Plan{selector: core.EventSelector{EventTypes: values}, cost: 3 + len(values)}
-	case operator == " IN " && left == alias+".tags":
-		// Parse guarantees one or more quoted, valid tags.
-		values := splitValueList(right)
-		return Plan{selector: core.EventSelector{Tags: []core.TagMatch{{Groups: [][]string{values}}}}, cost: 1 + len(values)}
+	case isTagOperator(operator) && left == alias+".tags":
+		groups := [][]string{{unquote(right)}}
+		return Plan{selector: core.EventSelector{Tags: []core.TagMatch{{Groups: groups}}}, cost: 2}
 	}
 	return planSelectAll
 }

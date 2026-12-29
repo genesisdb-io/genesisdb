@@ -38,7 +38,7 @@ func splitConditionTopLevel(condition, separator string) []string {
 	return conditionParts(condition, separator)
 }
 
-var comparisonOperators = []string{" BETWEEN ", " DESCENDANTS ", " UNDER ", " IN ", "!=", "==", ">=", "<=", ">", "<"}
+var comparisonOperators = []string{containsTag, " BETWEEN ", " DESCENDANTS ", " UNDER ", " IN ", "!=", "==", ">=", "<=", ">", "<"}
 
 func splitComparison(condition string) (left, operator, right string, ok bool) {
 	mask, err := clauseMask(condition)

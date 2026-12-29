@@ -8,6 +8,7 @@ import (
 // validateCondition rejects unsupported expressions rather than interpreting
 // malformed preconditions as valid predicates with surprising results.
 func validateCondition(condition string) error {
+	condition = unwrapCondition(condition)
 	for _, operator := range []string{" OR ", " AND "} {
 		parts := conditionParts(condition, operator)
 		if len(parts) > 1 {

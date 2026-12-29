@@ -7,9 +7,11 @@ import (
 	"github.com/genesisdb-io/genesisdb/v2/packages/core"
 )
 
-// Tag predicates. For the tags field of the event alias, e.tags IN ('a', 'b')
-// matches events that carry at least one listed tag. Untagged events never
-// match. Two such predicates joined with AND require both on the same event.
+const containsTag = " CONTAINS "
+
+func isTagOperator(op string) bool {
+	return op == containsTag
+}
 
 // filtersEvents follows full projections through nested subqueries. Once a
 // projection produces rows, tags is an ordinary field, not event metadata.
@@ -60,13 +62,12 @@ func (q *Query) referencesTagsOutsideFilter() bool {
 	return false
 }
 
-// validateTagConditions checks every e.tags IN comparison of a condition:
-// one or more quoted literals, each a valid tag.
-func validateTagConditions(condition, alias string) error {
+func validateTagConditions(condition, alias string, events bool) error {
+	condition = unwrapCondition(condition)
 	for _, operator := range []string{" OR ", " AND "} {
 		if parts := conditionParts(condition, operator); len(parts) > 1 {
 			for _, part := range parts {
-				if err := validateTagConditions(part, alias); err != nil {
+				if err := validateTagConditions(part, alias, events); err != nil {
 					return err
 				}
 			}
@@ -74,38 +75,49 @@ func validateTagConditions(condition, alias string) error {
 		}
 	}
 	left, operator, right, ok := splitComparison(condition)
-	if !ok || left != alias+".tags" {
+	if !ok || !events || left != alias+".tags" {
+		if isTagOperator(operator) {
+			return fmt.Errorf("CONTAINS requires event tags in WHERE")
+		}
 		return nil
 	}
-	if operator != " IN " {
-		return fmt.Errorf("invalid WHERE condition %q: %s.tags supports only IN", condition, alias)
+	if operator != containsTag || !isQuoted(right) {
+		return fmt.Errorf("%s.tags requires CONTAINS followed by one quoted tag", alias)
 	}
-	list := strings.TrimSpace(right)
-	if !strings.HasPrefix(list, "(") || !strings.HasSuffix(list, ")") || !allQuoted(list) {
-		return fmt.Errorf("invalid WHERE condition %q: %s.tags IN expects a list of one or more quoted tags", condition, alias)
-	}
-	for _, tag := range splitValueList(list) {
-		if err := core.ValidateTagToken(tag); err != nil {
-			return fmt.Errorf("invalid WHERE condition %q: %v", condition, err)
-		}
-	}
-	return nil
+	return core.ValidateTagToken(unquote(right))
 }
 
-// tagOnlyGroups returns the tag groups of a condition that consists of
-// e.tags IN comparisons joined with AND and nothing else. The index answers
-// such a condition exactly, without loading any event.
+// tagOnlyGroups recognizes intersections of tag unions for index-only counts.
+// Fall back to normal evaluation rather than distributing OR over AND.
 func tagOnlyGroups(condition, alias string) ([][]string, bool) {
-	if hasTopLevelOr(condition) {
+	condition = unwrapCondition(condition)
+	alternatives := conditionParts(condition, " OR ")
+	if len(alternatives) > 1 {
+		var tags []string
+		for _, part := range alternatives {
+			groups, ok := tagOnlyGroups(part, alias)
+			if !ok || len(groups) != 1 {
+				return nil, false
+			}
+			tags = append(tags, groups[0]...)
+		}
+		return [][]string{tags}, true
+	}
+	terms := conditionParts(condition, " AND ")
+	if len(terms) > 1 {
+		var groups [][]string
+		for _, part := range terms {
+			child, ok := tagOnlyGroups(part, alias)
+			if !ok {
+				return nil, false
+			}
+			groups = append(groups, child...)
+		}
+		return groups, true
+	}
+	left, operator, right, ok := splitComparison(condition)
+	if !ok || left != alias+".tags" || operator != containsTag {
 		return nil, false
 	}
-	var groups [][]string
-	for _, part := range splitConditionTopLevel(condition, " AND ") {
-		left, operator, right, ok := splitComparison(part)
-		if !ok || left != alias+".tags" || operator != " IN " || !allQuoted(right) {
-			return nil, false
-		}
-		groups = append(groups, splitValueList(right))
-	}
-	return groups, len(groups) > 0
+	return [][]string{{unquote(right)}}, true
 }

@@ -78,7 +78,7 @@ Repeating the `tags` property in a `hasTags` payload returns `400` on `/api/v2`,
 `hasTags` takes a native nonempty array of distinct valid tokens, not the CloudEvents string. Two events that carry one of the tags each do not satisfy it. A guard that admits only the first enrollment of a pair:
 
 ```json
-{ "type": "isQueryResultTrue", "payload": { "query": "STREAM e FROM events WHERE e.type == 'enrolled' AND e.tags IN ('course:2') AND e.tags IN ('student:17') MAP COUNT() == 0" } }
+{ "type": "isQueryResultTrue", "payload": { "query": "STREAM e FROM events WHERE e.type == 'enrolled' AND e.tags CONTAINS 'course:2' AND e.tags CONTAINS 'student:17' MAP COUNT() == 0" } }
 ```
 
 If a commit fails after its events reached the event log, the events are durable and become visible after a restart. The store then rejects writes until it is restarted. Do not retry a failed commit blindly, check whether it was applied first. Such a failure reaches every commit that was written together with the failing one: all of them answer with the error, and after the restart all of them are visible or none is.

@@ -23,7 +23,7 @@ MAP { name: expression, ... }
 | `e.time` | Event time |
 | `e.data` | The whole payload |
 | `e.data.a.b` | A nested payload field |
-| `e.tags` | The tags of the event, only with `IN`, see below |
+| `e.tags` | The tags of the event, only with `CONTAINS` |
 
 Literals are `'text'`, `"text"`, numbers, `true`, `false` and `null`.
 
@@ -41,19 +41,19 @@ Comparisons are typed. A JSON string never equals a number or a boolean: `e.data
 | `DESCENDANTS` | `e.subject DESCENDANTS '/org'`: all descendants, not the parent |
 | `AND`, `OR` | `AND` binds stronger than `OR` |
 
-`UNDER '/'` matches top level subjects, `DESCENDANTS '/'` matches every subject. Parentheses do not group conditions. `BETWEEN` consumes its first `AND` as the range separator and can be combined with further `AND`/`OR` predicates. Quoted keywords, operators and commas are literal text, not clause boundaries. `IN ('a', 'b')` trims whitespace around entries and supports quoted commas.
+`UNDER '/'` matches top level subjects, `DESCENDANTS '/'` matches every subject. In `WHERE`, parentheses group conditions and can be nested. Without parentheses `AND` binds more tightly than `OR`. `BETWEEN` consumes its first `AND` as the range separator and can be combined with further `AND`/`OR` predicates. Quoted keywords, operators and commas are literal text, not clause boundaries. `IN ('a', 'b')` trims whitespace around entries and supports quoted commas.
 
 Every word of a query must belong to a clause. A misspelled keyword (`MAPP`, `LIMT`), a repeated clause, text after a value or projection, and `HAVING` without `GROUP BY` are rejected with `400` and a message that names the problem, they never change the result silently. Queries are capped at 64 KiB with at most 32 nested parentheses. Integer overflow in `LIMIT` is rejected. Only the `events` source or a supported subquery is accepted.
 
 Queries are never limited by store size. `LIMIT`, projections and aggregates run after event selection/loading, so a query such as `MAP COUNT()` over an unindexable predicate loads every matching event into memory. Shard scans are linear and an unindexable `OR` scans the whole event set. There is no storage-level pagination or streaming aggregate API. Deployments that want a ceiling can configure optional read caps, see the [HTTP API](http-api.md).
 
-`e.tags IN ('course:2', 'course:3')` matches events that carry at least one listed tag. The list needs one or more quoted valid tags. Tags match whole and case-sensitively, `course:2` does not match `course:20`. Untagged events never match. To require two tags on the same event, combine two predicates with `AND`: `e.tags IN ('course:2') AND e.tags IN ('student:17')`. An event matching several tags is returned once.
+`e.tags CONTAINS 'course:2'` checks for one tag. `e.type == 'enrolled' AND (e.tags CONTAINS 'course:2' OR e.tags CONTAINS 'course:3')` matches enrollments for either course. Tags match whole and case-sensitively, `course:2` does not match `course:20`. Untagged events never match. To require two tags on the same event, use `e.tags CONTAINS 'course:2' AND e.tags CONTAINS 'student:17'`. An event matching several tags is returned once.
 
 Event metadata `e.tags` cannot be projected, sorted, grouped or aggregated. Use `e.data.tags` to access the payload field of that name.
 
 A subquery that passes through full events with `MAP { * }` preserves event tags. A field projected as `MAP { tags: e.data.tags }` is an ordinary field instead. The outer query can compare it with `o.tags == 'premium'` or `o.tags IN ('premium')`.
 
-Conditions on `e.subject` and `e.type` (`==`, `IN`, `UNDER`, `DESCENDANTS`) and on `e.tags` (`IN`) use the indexes. Tag predicates joined with `AND` intersect in the index, and a condition made only of them, also under `COUNT()`, reads no unrelated event. For mixed `AND` conditions, GenesisDB estimates selectivity from the operators and list sizes, not actual event counts. An exact subject comparison takes priority over a tag lookup. The remaining predicates still filter the selected events. An `OR` with a branch that cannot use an index reads all events.
+Conditions on `e.subject` and `e.type` (`==`, `IN`, `UNDER`, `DESCENDANTS`) and on `e.tags` (`CONTAINS`) use the indexes. Tag predicates joined with `AND` intersect in the index, and a condition made only of them, also under `COUNT()`, reads no unrelated event. For mixed `AND` conditions, GenesisDB estimates selectivity from the operators and list sizes, not actual event counts. An exact subject comparison takes priority over a tag lookup. The remaining predicates still filter the selected events. An `OR` with a branch that cannot use an index reads all events.
 
 ## Projections
 

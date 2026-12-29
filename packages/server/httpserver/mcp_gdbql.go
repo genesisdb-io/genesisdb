@@ -37,11 +37,11 @@ Comparisons are typed: e.data.n == 1 matches the number 1, not the string "1". U
 - BETWEEN 10 AND 100
 - UNDER '/customer': direct children of /customer, not /customer itself
 - DESCENDANTS '/customer': all subjects below /customer, not /customer itself
-- AND binds stronger than OR. Parentheses do not group conditions.
+- AND binds stronger than OR. Use parentheses to group WHERE conditions.
 
-e.tags IN ('course:2', 'course:3') matches events that carry at least one listed tag. Join two of them with AND to require both tags on the same event. Untagged events never match.
+e.tags CONTAINS 'course:2' checks one tag. Use (e.tags CONTAINS 'course:2' OR e.tags CONTAINS 'course:3') for either, AND for both on one event. Untagged events never match.
 
-Conditions on e.subject and e.type (==, IN, UNDER, DESCENDANTS) and on e.tags (IN) use indexes and are fast. Everything else reads the selected events, so always narrow by subject or type first.
+Conditions on e.subject and e.type (==, IN, UNDER, DESCENDANTS) and on e.tags (CONTAINS) use indexes and are fast. Everything else reads the selected events, so always narrow by subject or type first.
 
 ## Projections and aggregates
 

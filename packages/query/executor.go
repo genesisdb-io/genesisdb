@@ -116,7 +116,7 @@ func exactSelector(q *Query) (core.EventSelector, bool) {
 	if q.Filter == nil || strings.TrimSpace(q.Filter.Condition) == "" {
 		return core.EventSelector{All: true}, true
 	}
-	condition := strings.TrimSpace(q.Filter.Condition)
+	condition := unwrapCondition(q.Filter.Condition)
 	alias := q.Alias()
 	if groups, isTagOnly := tagOnlyGroups(condition, alias); isTagOnly {
 		return core.EventSelector{Tags: []core.TagMatch{{Groups: groups}}}, true
@@ -183,6 +183,7 @@ func loadEvents(ctx context.Context, source core.EventSource, q *Query) ([]*core
 
 // evaluateCondition evaluates a WHERE condition against an event.
 func evaluateCondition(event *core.Event, condition, alias string, filtersEvents bool) bool {
+	condition = unwrapCondition(condition)
 	if hasTopLevelOr(condition) {
 		for _, part := range splitConditionTopLevel(condition, " OR ") {
 			if evaluateCondition(event, strings.TrimSpace(part), alias, filtersEvents) {
@@ -205,7 +206,7 @@ func evaluateCondition(event *core.Event, condition, alias string, filtersEvents
 	}
 	// Event tags never resolve through the payload's projected fields.
 	if filtersEvents && left == alias+".tags" {
-		return operator == " IN " && event.HasAnyTag(splitValueList(right))
+		return operator == containsTag && event.HasAnyTag([]string{unquote(right)})
 	}
 	leftValue := resolveFieldPath(event, left, alias)
 	switch operator {

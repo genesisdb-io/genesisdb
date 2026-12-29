@@ -111,8 +111,8 @@ func TestSubqueryTagFields(t *testing.T) {
 		{rows, "o.tags IN ('event')", 0},
 		{rows, "o.tags IN ('premium') AND o.tags != 'event'", 1},
 		{"STREAM x FROM (" + rows + ") MAP { * }", "o.tags IN ('premium')", 1},
-		{events, "o.tags IN ('event')", 1},
-		{events, "o.tags IN ('premium')", 0},
+		{events, "o.tags CONTAINS 'event'", 1},
+		{events, "o.tags CONTAINS 'premium'", 0},
 	} {
 		text := "STREAM o FROM (" + test.inner + ") WHERE " + test.condition + " MAP COUNT()"
 		got, err := Run(context.Background(), source, text)
@@ -128,7 +128,7 @@ func TestSubqueryTagFields(t *testing.T) {
 
 func TestEventTagsRequireFilter(t *testing.T) {
 	for _, clause := range []string{
-		"WHERE e.tags IN ('course:2') MAP { tags: e.tags }",
+		"WHERE e.tags CONTAINS 'course:2' MAP { tags: e.tags }",
 		"ORDER BY e.tags ASC", "GROUP BY e.tags", "MAP MAX(e.tags)",
 		"MAP { label: 'course:' + e.tags }",
 	} {
@@ -150,7 +150,7 @@ func TestEventTagsRequireFilter(t *testing.T) {
 
 func TestTagConditionIgnoresPayloadTags(t *testing.T) {
 	event := &core.Event{Tags: `["event"]`, Data: json.RawMessage(`{"tags":"payload"}`)}
-	if evaluateCondition(event, "e.tags IN ('payload')", "e", true) || !evaluateCondition(event, "e.tags IN ('event')", "e", true) {
+	if evaluateCondition(event, "e.tags CONTAINS 'payload'", "e", true) || !evaluateCondition(event, "e.tags CONTAINS 'event'", "e", true) {
 		t.Fatal("tag predicate must use event metadata")
 	}
 	if !evaluateCondition(event, "e.data.tags == 'payload'", "e", true) {

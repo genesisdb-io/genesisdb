@@ -222,6 +222,9 @@ func checkClauseContent(clause queryClause) error {
 // checkConditionOperands requires every comparison of a condition to have
 // single operands, so trailing words are not swallowed by a literal.
 func checkConditionOperands(keyword, condition string) error {
+	if keyword == "WHERE" {
+		condition = unwrapCondition(condition)
+	}
 	for _, operator := range []string{" OR ", " AND "} {
 		if parts := conditionParts(condition, operator); len(parts) > 1 {
 			for _, part := range parts {

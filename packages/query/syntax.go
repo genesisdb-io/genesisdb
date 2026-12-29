@@ -64,6 +64,21 @@ func clauseMask(text string) (string, error) {
 	return string(masked), nil
 }
 
+// unwrapCondition strips only complete WHERE groups. For (a) OR (b),
+// removing the outer pair would leave an unmatched closing parenthesis.
+func unwrapCondition(text string) string {
+	text = strings.TrimSpace(text)
+	for len(text) >= 2 && text[0] == '(' && text[len(text)-1] == ')' {
+		inner := text[1 : len(text)-1]
+		_, err := clauseMask(inner)
+		if err != nil {
+			break
+		}
+		text = strings.TrimSpace(inner)
+	}
+	return text
+}
+
 // conditionParts only splits operators outside literals and parentheses.
 // The first AND after BETWEEN belongs to its range, not to a conjunction.
 func conditionParts(text, operator string) []string {
