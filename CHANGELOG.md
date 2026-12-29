@@ -4,7 +4,7 @@ All notable changes to GenesisDB are documented in this file. The format is base
 
 Release notes with the commits of each version are on the [GitHub releases page](https://github.com/genesisdb-io/genesisdb/releases). This file records the notable changes of each line.
 
-## [Unreleased]
+## [2.1.0]
 
 **Before upgrading:** Stop the server and verify a complete copy of the data directory. First start upgrades current-format directories to version 5 even without tagged writes. Rolling back requires the pre-upgrade copy, not just the previous binary. See [rollback instructions](docs/compatibility.md#upgrading-from-a-version-4-directory).
 
