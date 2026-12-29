@@ -25,7 +25,8 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
 FROM ${RUNTIME_IMAGE}
 
 WORKDIR /app
-RUN apk add --no-cache tzdata ca-certificates \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache tzdata ca-certificates \
     && addgroup -g 10001 genesisdb \
     && adduser -D -H -u 10001 -G genesisdb genesisdb \
     && mkdir -p /app/data \
